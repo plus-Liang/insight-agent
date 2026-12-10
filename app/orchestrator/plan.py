@@ -1,0 +1,63 @@
+"""计划 DAG 的原语：一步一个工具，``depends_on`` 只允许指向更早的步骤。
+
+P5-C4 只做骨架：默认计划 4 步（get_material → list_siblings → extract_actions →
+report_usage），上限 6 步由执行器强制（``STEP_LIMIT``）。工具函数通过 ``run`` 闭包注入，
+测试可直接构造自定义计划来验证步数/超时等边界，不需要真 A。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+
+@dataclass
+class StepOutcome:
+    """单步结果：只带 token 计数，不带正文。"""
+
+    tokens: int = 0
+
+
+@dataclass
+class RunContext:
+    """一次会话的可变执行上下文（仅在内存里，落库的只有元数据）。"""
+
+    session_id: str
+    user_id: str
+    task_id: str
+    goal: str
+    scene: str | None = None
+    material: dict[str, Any] | None = None
+    siblings: list[dict[str, Any]] = field(default_factory=list)
+    context: dict[str, Any] = field(default_factory=dict)
+    raw_output: str = ""
+    artifact: dict[str, Any] | None = None
+    llm_calls: int = 0
+    total_tokens: int = 0
+
+
+@dataclass(frozen=True)
+class PlanStep:
+    """计划中的一步。
+
+    ``optional=True`` 的工具失败只记 WARN + 该步 ``failed``，不拖垮整个会话
+    （C4 的 list_siblings 是增强项；C5 再决定是否强制）。
+    """
+
+    no: int
+    tool: str
+    depends_on: tuple[int, ...]
+    run: Callable[[RunContext], StepOutcome]
+    optional: bool = False
+
+
+def validate_plan(plan: list[PlanStep]) -> None:
+    """校验 DAG 形状：步骤号唯一且递增，依赖只能指向更早的步骤。"""
+    seen: set[int] = set()
+    for step in plan:
+        if step.no < 1 or step.no in seen:
+            raise ValueError(f"invalid plan: duplicate or non-positive step number {step.no}")
+        missing = [dep for dep in step.depends_on if dep not in seen]
+        if missing:
+            raise ValueError(f"invalid plan: step {step.no} depends on non-previous steps {missing}")
+        seen.add(step.no)

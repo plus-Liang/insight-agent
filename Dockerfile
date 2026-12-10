@@ -27,6 +27,7 @@ RUN groupadd --gid 10001 app \
 
 # 只复制运行所需代码；不复制 .env / 测试 / 文档（镜像里不含任何密钥）
 COPY app ./app
+COPY agent ./agent
 RUN mkdir -p /app/data && touch /app/data/.gitkeep && chown -R 10001:10001 /app
 
 USER 10001

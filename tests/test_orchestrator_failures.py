@@ -1,0 +1,167 @@
+"""失败路径：STEP_LIMIT / TIMEOUT / TOOL_FAILED / SCHEMA_INVALID 都必须终结为 failed。"""
+
+from __future__ import annotations
+
+import json
+import logging
+
+import pytest
+
+from app.orchestrator.fake_a import FakeAClient
+from app.orchestrator.plan import PlanStep, StepOutcome
+from app.orchestrator.runner import Orchestrator
+from app.orchestrator.store import Store
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.value = 0.0
+
+    def __call__(self) -> float:
+        return self.value
+
+    def advance(self, seconds: float) -> None:
+        self.value += seconds
+
+
+@pytest.fixture()
+def store(tmp_path) -> Store:
+    return Store(tmp_path / "agent.db")
+
+
+def _noop_plan(count: int) -> list[PlanStep]:
+    return [PlanStep(no, f"noop_{no}", (), lambda ctx: StepOutcome()) for no in range(1, count + 1)]
+
+
+def test_more_than_six_steps_fails_with_step_limit(store: Store) -> None:
+    result = Orchestrator(store, FakeAClient()).run(
+        user_id="2", task_id="9", goal="action_items", plan=_noop_plan(7)
+    )
+
+    assert result.status == "failed"
+    assert result.error_code == "STEP_LIMIT"
+    assert result.reason
+    session = store.get_session(result.session_id)
+    assert session["status"] == "failed"
+    assert session["finished_at"] is not None
+    assert len(store.list_steps(result.session_id)) == 6  # 第 7 步没有执行
+
+
+def test_session_timeout_fails_terminal(store: Store) -> None:
+    clock = FakeClock()
+
+    def slow_step(ctx) -> StepOutcome:
+        clock.advance(121)
+        ctx.artifact = {"summary": "s", "action_items": [], "notes": []}
+        return StepOutcome()
+
+    result = Orchestrator(store, FakeAClient(), now=clock, step_timeout_s=1000).run(
+        user_id="2", task_id="9", goal="action_items", plan=[PlanStep(1, "slow", (), slow_step)]
+    )
+
+    assert (result.status, result.error_code) == ("failed", "TIMEOUT")
+    assert store.get_session(result.session_id)["status"] == "failed"
+    assert store.list_steps(result.session_id)[0]["latency_ms"] == 121_000
+
+
+def test_step_timeout_is_recorded_on_the_step(store: Store) -> None:
+    clock = FakeClock()
+
+    def slow_step(ctx) -> StepOutcome:
+        clock.advance(31)
+        return StepOutcome()
+
+    result = Orchestrator(store, FakeAClient(), now=clock).run(
+        user_id="2", task_id="9", goal="action_items", plan=[PlanStep(1, "slow", (), slow_step)]
+    )
+
+    assert (result.status, result.error_code) == ("failed", "TIMEOUT")
+    step = store.list_steps(result.session_id)[0]
+    assert (step["status"], step["error_code"]) == ("failed", "TIMEOUT")
+    assert step["latency_ms"] == 31_000
+
+
+def test_schema_invalid_fails_and_never_persists_artifact(store: Store) -> None:
+    fake = FakeAClient(scenario="schema_invalid")
+    orchestrator = Orchestrator(store, fake)
+    result = orchestrator.run(user_id="2", task_id="9", goal="action_items")
+
+    assert (result.status, result.error_code) == ("failed", "SCHEMA_INVALID")
+    assert result.artifact is None
+    session = store.get_session(result.session_id)
+    assert session["status"] == "failed"
+    assert store.get_meta(result.session_id, "artifact") is None
+    assert store.get_meta(result.session_id, "llm_calls") == "1"  # 失败也要如实记 1 次调用
+    extract = [step for step in store.list_steps(result.session_id) if step["tool"] == "extract_actions"]
+    assert (extract[0]["status"], extract[0]["error_code"]) == ("failed", "SCHEMA_INVALID")
+
+    second = orchestrator.run(user_id="2", task_id="9", goal="action_items")
+    assert second.session_id == result.session_id
+    assert second.reused is True
+    assert fake.chat_calls == 1  # 失败会话同样幂等，不重复花钱
+
+
+def test_chat_tool_failure_is_tool_failed(store: Store) -> None:
+    result = Orchestrator(store, FakeAClient(scenario="tool_failed")).run(
+        user_id="2", task_id="9", goal="action_items"
+    )
+    assert (result.status, result.error_code) == ("failed", "TOOL_FAILED")
+    assert store.get_session(result.session_id)["status"] == "failed"
+
+
+def test_material_tool_failure_is_tool_failed(store: Store) -> None:
+    result = Orchestrator(store, FakeAClient(scenario="material_failed")).run(
+        user_id="2", task_id="9", goal="action_items"
+    )
+    assert (result.status, result.error_code) == ("failed", "TOOL_FAILED")
+    steps = store.list_steps(result.session_id)
+    assert len(steps) == 1
+    assert (steps[0]["tool"], steps[0]["status"], steps[0]["error_code"]) == (
+        "get_material",
+        "failed",
+        "TOOL_FAILED",
+    )
+
+
+def test_non_done_task_is_rejected(store: Store) -> None:
+    result = Orchestrator(store, FakeAClient(scenario="task_not_done")).run(
+        user_id="2", task_id="9", goal="action_items"
+    )
+    assert (result.status, result.error_code) == ("failed", "TOOL_FAILED")
+
+
+def test_optional_siblings_failure_does_not_fail_session(store: Store) -> None:
+    result = Orchestrator(store, FakeAClient(scenario="siblings_failed")).run(
+        user_id="2", task_id="9", goal="action_items"
+    )
+
+    assert result.status == "succeeded"
+    assert result.artifact is not None
+    steps = {step["tool"]: step for step in store.list_steps(result.session_id)}
+    assert (steps["list_siblings"]["status"], steps["list_siblings"]["error_code"]) == (
+        "failed",
+        "TOOL_FAILED",
+    )
+    assert store.get_meta(result.session_id, "list_siblings_status") == "TOOL_FAILED"
+
+
+def test_unsourced_action_item_is_dropped_and_never_stored(
+    store: Store, tmp_path, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.WARNING, logger="agent.schema"):
+        result = Orchestrator(store, FakeAClient(scenario="no_source")).run(
+            user_id="2", task_id="9", goal="action_items"
+        )
+
+    assert result.status == "succeeded"
+    assert len(result.artifact["action_items"]) == 2
+    assert all(
+        item["source_turn"] is not None or item["source_task_id"] is not None
+        for item in result.artifact["action_items"]
+    )
+    serialized = json.dumps(result.artifact, ensure_ascii=False)
+    assert "UNSOURCED_FABRICATED_ACTION" not in serialized
+    db_bytes = (tmp_path / "agent.db").read_bytes().decode("utf-8", errors="ignore")
+    assert "UNSOURCED_FABRICATED_ACTION" not in db_bytes
+    dropped = [record for record in caplog.records if record.getMessage() == "action_items_dropped"]
+    assert len(dropped) == 1 and dropped[0].dropped == 1

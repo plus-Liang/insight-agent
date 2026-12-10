@@ -1,0 +1,201 @@
+"""B → A 内网 internal API 的最小客户端（P5-C4 只做这 4 个调用）。
+
+边界：
+- 只发 ``X-Agent-Token`` + ``X-User-Id``，不接触模型 Key、不直连模型厂商；
+- 错误映射明确：超时 → ``ATimeoutError(code=TIMEOUT)``，401/403 → ``AAuthError``，
+  其它 4xx/5xx/坏 JSON → ``AClientError/ABadResponseError(code=TOOL_FAILED)``；
+- 异常消息不含 token、响应正文或请求消息（避免把材料带进日志）。
+
+A 侧契约（P5-C1/C2，字段 snake_case）：
+- ``GET /api/v1/internal/agent/tasks/{id}``
+- ``GET /api/v1/internal/agent/tasks/{id}/result``
+- ``GET /api/v1/internal/agent/tasks/{id}/siblings?limit=N``（N=1..5）
+- ``POST /api/v1/internal/agent/chat``
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+from urllib.parse import quote
+
+import httpx
+
+DEFAULT_TIMEOUT_S = 30.0
+CONNECT_TIMEOUT_S = 5.0
+MAX_TOKENS = 4096
+MAX_TEMPERATURE = 0.7
+
+
+class AClientError(RuntimeError):
+    """调用 A 失败；``code`` 供编排层映射到 TOOL_FAILED / TIMEOUT。"""
+
+    code = "TOOL_FAILED"
+
+
+class ATimeoutError(AClientError):
+    code = "TIMEOUT"
+
+
+class AAuthError(AClientError):
+    code = "TOOL_FAILED"
+
+
+class ABadResponseError(AClientError):
+    code = "TOOL_FAILED"
+
+
+@dataclass(frozen=True)
+class ChatResult:
+    content: str
+    model: str
+    usage: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def total_tokens(self) -> int:
+        total = self.usage.get("total_tokens")
+        if isinstance(total, int):
+            return max(0, total)
+        prompt = self.usage.get("prompt_tokens")
+        completion = self.usage.get("completion_tokens")
+        if isinstance(prompt, int) and isinstance(completion, int):
+            return max(0, prompt) + max(0, completion)
+        return 0
+
+
+def _int_id(value: str | int, name: str) -> int:
+    if isinstance(value, bool):
+        raise AClientError(f"{name} must be a positive integer")
+    if isinstance(value, int):
+        if value > 0:
+            return value
+        raise AClientError(f"{name} must be a positive integer")
+    text = str(value).strip()
+    if text.isdigit() and int(text) > 0:
+        return int(text)
+    raise AClientError(f"{name} must be a positive integer")
+
+
+class AInternalClient:
+    """最小 internal client；``http_client`` 可注入（测试用 MockTransport）。"""
+
+    def __init__(
+        self,
+        base_url: str | None = None,
+        token: str | None = None,
+        *,
+        timeout: float = DEFAULT_TIMEOUT_S,
+        http_client: httpx.Client | None = None,
+    ) -> None:
+        if http_client is None:
+            if not base_url:
+                raise AClientError("A base_url is required")
+            http_client = httpx.Client(
+                base_url=base_url.rstrip("/"),
+                timeout=httpx.Timeout(timeout, connect=min(CONNECT_TIMEOUT_S, timeout)),
+            )
+            owns_client = True
+        else:
+            owns_client = False
+        self._client = http_client
+        self._token = (token or "").strip()
+        self._owns_client = owns_client
+
+    # ---------------- lifecycle ----------------
+
+    def close(self) -> None:
+        if self._owns_client:
+            self._client.close()
+
+    def __enter__(self) -> "AInternalClient":
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
+    # ---------------- transport ----------------
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        user_id: str | int,
+        json_body: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
+    ) -> Any:
+        headers = {"X-User-Id": str(user_id), "Accept": "application/json"}
+        if self._token:
+            headers["X-Agent-Token"] = self._token
+        try:
+            response = self._client.request(method, path, headers=headers, json=json_body, params=params)
+        except httpx.TimeoutException:
+            raise ATimeoutError("A internal API timed out") from None
+        except httpx.HTTPError:
+            raise AClientError("A internal API is unreachable") from None
+
+        status = response.status_code
+        if status in (401, 403):
+            raise AAuthError(f"A internal API rejected the service credentials (status={status})")
+        if status == 429:
+            raise AClientError("A internal API quota exceeded (status=429)")
+        if status >= 400:
+            raise AClientError(f"A internal API returned an error (status={status})")
+        try:
+            return response.json()
+        except ValueError:
+            raise ABadResponseError("A internal API returned a non-JSON body") from None
+
+    # ---------------- endpoints ----------------
+
+    def get_material(self, task_id: str | int, user_id: str | int) -> dict[str, Any]:
+        """任务元数据 + 结构化结果（A 的 result 端点本身就无 transcript 字段）。"""
+        safe_id = quote(str(task_id), safe="")
+        task = self._request("GET", f"/api/v1/internal/agent/tasks/{safe_id}", user_id=user_id)
+        result = self._request("GET", f"/api/v1/internal/agent/tasks/{safe_id}/result", user_id=user_id)
+        if not isinstance(task, dict) or not isinstance(result, dict):
+            raise ABadResponseError("A internal task/result payload must be JSON objects")
+        return {"task": task, "result": result}
+
+    def list_siblings(
+        self, task_id: str | int, user_id: str | int, *, limit: int = 5
+    ) -> list[dict[str, Any]]:
+        """同标签最近 N 条（A 侧限制 1..5）。"""
+        safe_limit = max(1, min(5, int(limit)))
+        safe_id = quote(str(task_id), safe="")
+        payload = self._request(
+            "GET",
+            f"/api/v1/internal/agent/tasks/{safe_id}/siblings",
+            user_id=user_id,
+            params={"limit": safe_limit},
+        )
+        if not isinstance(payload, list):
+            raise ABadResponseError("A internal siblings payload must be a JSON array")
+        return [item for item in payload if isinstance(item, dict)]
+
+    def chat(
+        self,
+        *,
+        user_id: str | int,
+        task_id: str | int,
+        messages: list[dict[str, str]],
+        max_tokens: int = MAX_TOKENS,
+        temperature: float = 0.2,
+    ) -> ChatResult:
+        """走 A 的内部 LLM 代理；B 不接触模型 Key。"""
+        body = {
+            "user_id": _int_id(user_id, "user_id"),
+            "task_id": _int_id(task_id, "task_id"),
+            "messages": messages,
+            "max_tokens": max(1, min(MAX_TOKENS, int(max_tokens))),
+            "temperature": max(0.0, min(MAX_TEMPERATURE, float(temperature))),
+        }
+        payload = self._request("POST", "/api/v1/internal/agent/chat", user_id=user_id, json_body=body)
+        if not isinstance(payload, dict) or not isinstance(payload.get("content"), str):
+            raise ABadResponseError("A internal chat payload must contain string content")
+        usage = payload.get("usage")
+        return ChatResult(
+            content=payload["content"],
+            model=str(payload.get("model") or ""),
+            usage=usage if isinstance(usage, dict) else {},
+        )

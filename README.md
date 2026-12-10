@@ -1,6 +1,6 @@
 # insight-agent（B 服务）
 
-录音纪要平台的「多场景材料 Agent」独立服务。P5-C3 只交付**仓库骨架**：FastAPI 应用、健康检查、配置、结构化日志、容器与 compose 接入；编排/工具/评测分别在后续卡（C4/C5/C7）。
+录音纪要平台的「多场景材料 Agent」独立服务。P5-C3 交付仓库骨架；P5-C4 增加**主干编排与 CLI**（材料 → 计划 → 工具 → 产物 → 校验 → 交付）；工具/跨材料/MCP 与评测分别在 C5/C7。
 
 > **边界**：B 不持有用户材料正文、不直连 A 的数据库、不持有模型 Key。完整约束见 [AGENT.md](AGENT.md)。
 
@@ -12,6 +12,10 @@ app/
   main.py       FastAPI 入口：/health、/version、启动日志
   config.py     env-only 配置、ConfigError、调用 A 的 httpx 客户端
   log.py        一行一条 JSON 的结构化日志（token 脱敏兜底）
+  a_client.py   A internal 最小客户端（tasks/result/siblings/chat）
+  schema.py     产物 schema：多余字段丢弃、无来源 action_item 丢弃
+  cli.py        编排 CLI（app.cli；agent.cli 为薄别名）
+  orchestrator/ 状态机、计划执行、上下文白名单、SQLite 3 表、幂等
 tests/          pytest（不依赖 Docker）
 Dockerfile      python:3.12-slim，非 root，uvicorn :8090
 docker-compose.yml  profiles: ["agent"]，默认不启动，端口只绑 127.0.0.1
@@ -37,6 +41,22 @@ docker compose --profile agent down
 ```
 
 `AGENT_INTERNAL_TOKEN` 缺失时服务**仍能启动**、`/health` 正常返回；只有真正调用 A 的 internal API 时，`create_internal_client()` 会抛 `ConfigError` 并在消息里指明缺哪个变量（不会打印任何 token 值）。
+
+## 编排 CLI（P5-C4）
+
+```powershell
+# 卡面命令：agent.cli 只是 app.cli 的薄转发（不复制编排逻辑）
+python -m agent.cli run --task 1 --goal action_items
+# 真实实现
+python -m app.cli run --task 1 --goal action_items
+# 本地/CI 无 A 时：确定性 fake A（不依赖 A 的 C1/C2）
+python -m app.cli run --task 1 --goal action_items --fake-a
+```
+
+- `--goal` 仅 `action_items` / `weekly` / `study_plan`；成功打印 `succeeded` + 产物 JSON，失败打印 `failed` + `error_code` 且 exit 1。
+- SQLite 路径 `AGENT_DB_PATH`（默认 `./data/agent.db`），只有 3 张表：`session`（状态机/错误码/时间）、`step`（步号/工具/耗时/token）、`run_meta`（产物 JSON、调用计数等）；无 transcript/正文列。
+- 幂等键 `(user_id, task_id, goal)`：第二次 run 返回同一 `session_id`，不新增 step、不新增 A chat 调用。
+- `list_siblings` 在 C4 是**增强步**：失败只把该步标 `failed` 并写 `run_meta.list_siblings_status`，不拖垮主会话；C5 若要求硬失败再改为必需步。
 
 ## 默认不启动
 
@@ -73,7 +93,7 @@ python -m pytest -q
 python -m py_compile app/*.py
 ```
 
-测试不依赖 Docker：health/version、配置缺 token 的明确错误、日志 JSON 与 token 脱敏、httpx 客户端 base_url/token 头、compose/Dockerfile 静态断言。
+测试不依赖 Docker：health/version、配置缺 token 的明确错误、日志 JSON 与 token 脱敏、httpx 客户端 base_url/token 头、compose/Dockerfile 静态断言，以及 C4 的状态机/幂等/SQLite 三表/CLI 正反例/`agent.cli` 别名。
 
 ## 构建镜像
 
@@ -93,4 +113,4 @@ docker build -t insight-agent:test .
 
 ## 不在本卡范围
 
-编排状态机（C4）、四个工具与 MCP（C5）、写回（C6）、评测集（C7）。本服务当前**不调模型**、**不读 A 数据库**。
+四个工具的正式实现与 MCP（C5）、写回（C6）、评测集（C7）。B **不直连模型、不读 A 数据库**：编排的 LLM 调用全部经 A 的 internal 代理。

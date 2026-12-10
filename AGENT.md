@@ -26,6 +26,7 @@
 - Python 3.12 + FastAPI + uvicorn；依赖版本钉在 `requirements.txt`。
 - **禁止**引 LangChain / LangGraph（本轮自研编排，见 P5 卡）。
 - 不引入向量库/全文索引（P5 跨材料只取同标签最近 5 条）。
+- `list_siblings` 在 C4 是**增强步**：失败只记该步 `failed` + `run_meta.list_siblings_status`，不拖垮主会话；C5 若要求硬失败再改为必需步。
 - 单文件 ≤300 行；写码方自测通过后由独立验收方验收（K-63：写码方不验收自己的码）。
 
 ## 5. 提交前检查
