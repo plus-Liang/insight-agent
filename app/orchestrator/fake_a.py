@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from app.a_client import AClientError, ChatResult
+from app.a_client import AClientError, ATimeoutError, ChatResult
 
 # 故意放入假材料里的全文标记；测试断言它绝不出现在 SQLite / chat 请求 / 日志里。
 FULL_TRANSCRIPT = (
@@ -20,6 +20,54 @@ FULL_TRANSCRIPT = (
 )
 
 _FABRICATED_ACTION = "UNSOURCED_FABRICATED_ACTION: 联系投资人追加融资"
+
+
+def _cross_material_todos(task_id: str) -> list[dict[str, Any]]:
+    if str(task_id) == "1":
+        return [
+            {"action": "补发上周纪要", "who": "李四", "when": "周一", "done": False},
+            {"action": "已完成的历史事项", "who": "王五", "when": None, "done": True},
+        ]
+    return [
+        {"action": "准备周报", "who": "张三", "when": "周五", "done": False},
+    ]
+
+
+def _cross_material_chat(messages: list[dict[str, str]]) -> dict[str, Any]:
+    context = json.loads(messages[-1]["content"])
+    items: list[dict[str, Any]] = []
+    for index, todo in enumerate(context["material"]["todos"], start=1):
+        if todo.get("done") is True:
+            continue
+        items.append(
+            {
+                "id": f"own-{index}",
+                "who": todo.get("who"),
+                "what": todo.get("action"),
+                "when": todo.get("when"),
+                "source_turn": 1,
+                "source_task_id": None,
+                "confidence": 0.9,
+            }
+        )
+    for related in context["related"]:
+        for index, todo in enumerate(related["todos"], start=1):
+            items.append(
+                {
+                    "id": f"rel-{related['task_id']}-{index}",
+                    "who": todo.get("who"),
+                    "what": todo.get("action"),
+                    "when": todo.get("when"),
+                    "source_turn": None,
+                    "source_task_id": related["task_id"],
+                    "confidence": 0.85,
+                }
+            )
+    return {
+        "summary": context["material"]["summary"] or "跨材料会话",
+        "action_items": items,
+        "notes": ["fake A cross_material scenario"],
+    }
 
 
 def _artifact(scenario: str) -> dict[str, Any]:
@@ -81,6 +129,30 @@ class FakeAClient:
         self.material_calls += 1
         if self.scenario == "material_failed":
             raise AClientError("fake A material endpoint failed")
+        if self.scenario == "material_timeout":
+            raise ATimeoutError("fake A material endpoint timed out")
+        if self.scenario == "cross_material":
+            return {
+                "task": {
+                    "task_id": task_id,
+                    "user_id": user_id,
+                    "status": "DONE",
+                    "scene": "meeting",
+                    "scene_confidence": 0.9,
+                    "display_name": "周会",
+                    "transcript": FULL_TRANSCRIPT,
+                },
+                "result": {
+                    "task_id": task_id,
+                    "scene": "meeting",
+                    "summary": f"第{task_id}次周会摘要。",
+                    "keypoints": [{"title": "预算", "detail": "周五前出初稿"}],
+                    "todos": _cross_material_todos(str(task_id)),
+                    "snippets": ["片段一"],
+                    "transcript": FULL_TRANSCRIPT,
+                    "raw_text": FULL_TRANSCRIPT,
+                },
+            }
         status = "RUNNING" if self.scenario == "task_not_done" else "DONE"
         return {
             "task": {
@@ -115,6 +187,20 @@ class FakeAClient:
         self.sibling_calls += 1
         if self.scenario == "siblings_failed":
             raise AClientError("fake A siblings endpoint failed")
+        if self.scenario == "siblings_timeout":
+            raise ATimeoutError("fake A siblings endpoint timed out")
+        if self.scenario == "cross_material":
+            if str(task_id) != "2":
+                return []
+            return [
+                {
+                    "task_id": "1",
+                    "scene": "meeting",
+                    "summary": "第一次周会摘要。",
+                    "todos": _cross_material_todos("1"),
+                    "transcript": FULL_TRANSCRIPT,
+                }
+            ][:limit]
         siblings = [
             {
                 "task_id": "7",
@@ -155,6 +241,14 @@ class FakeAClient:
         )
         if self.scenario == "tool_failed":
             raise AClientError("fake A chat endpoint failed")
+        if self.scenario == "chat_timeout":
+            raise ATimeoutError("fake A chat endpoint timed out")
+        if self.scenario == "cross_material":
+            return ChatResult(
+                content=json.dumps(_cross_material_chat(messages), ensure_ascii=False),
+                model="fake-flash",
+                usage={"total_tokens": 120},
+            )
         if self.scenario == "schema_invalid":
             return ChatResult(content="this is not json", model="fake-flash", usage={"total_tokens": 12})
         content = json.dumps(_artifact(self.scenario), ensure_ascii=False)

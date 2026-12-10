@@ -33,6 +33,9 @@ Return exactly one JSON object with this shape (extra fields are dropped):
 Rules:
 - Every action item MUST carry source_turn (a turn in this task) or source_task_id
   (a related task). Items without either are discarded by the validator.
+- "related" contains only unfinished todos from same-tag prior tasks. When you reuse
+  one, copy its who/what/when and source_task_id verbatim. Never bring completed todos
+  and never invent related tasks.
 - who and when must be null when the material does not state them. Never guess.
 - confidence is a number between 0 and 1.
 - Output JSON only; no markdown fences, no commentary.

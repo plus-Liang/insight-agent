@@ -100,11 +100,16 @@ def _related(siblings: Any) -> list[dict[str, Any]]:
         task_id = sibling.get("task_id")
         if task_id is None:
             task_id = sibling.get("id")
+        todos = _pending_todos(sibling.get("todos"))
+        if task_id is not None:
+            # 每条历史待办都带来源任务，保证行动项可追溯（工具层也会补，双保险）
+            for todo in todos:
+                todo.setdefault("source_task_id", str(task_id))
         related.append(
             {
                 "task_id": task_id,
                 "summary": _clip(_text(sibling.get("summary")), SUMMARY_CHARS),
-                "todos": _pending_todos(sibling.get("todos")),
+                "todos": todos,
             }
         )
     return related

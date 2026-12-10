@@ -8,6 +8,7 @@
 2. **B 不持有模型 Key**：不读 `OPENAI_API_KEY` 之类，不直连模型厂商；所有 LLM 调用走 A 的 `/api/v1/internal/agent/chat`（A 选 key、记账、降级）。
 3. **B 不直连 A 的数据库**：不配 JDBC/psql，不读 A 的表；只走 A 的 internal API（`X-Agent-Token` + 内网来源校验）。
 4. **B 不默认启动、不对公网暴露**：compose 服务必须有 `profiles: ["agent"]`；端口只绑 `127.0.0.1:8090`；token 不进镜像、不进日志、不进异常消息。
+5. **MCP 只读**：只暴露 `get_material` / `list_siblings` / `get_actions` 三个只读工具，**不得暴露写工具**、不监听端口、不写 SQLite；写回 A 的 todos 只在 C6，且必须人工确认。
 
 ## 2. 配置规则
 
@@ -25,15 +26,18 @@
 
 - Python 3.12 + FastAPI + uvicorn；依赖版本钉在 `requirements.txt`。
 - **禁止**引 LangChain / LangGraph（本轮自研编排，见 P5 卡）。
-- 不引入向量库/全文索引（P5 跨材料只取同标签最近 5 条）。
-- `list_siblings` 在 C4 是**增强步**：失败只记该步 `failed` + `run_meta.list_siblings_status`，不拖垮主会话；C5 若要求硬失败再改为必需步。
+- 不引入向量库/全文索引（P5 跨材料只取同标签最近 5 条；`list_siblings` 只带未完成 todos + `source_task_id`）。
+- 四个工具实现在 `app/tools/`，编排与 MCP **必须复用同一层**，不得再内联 A 调用；`extract_actions` 的产物必须过 `app/schema.py`（零编造丢弃）。
+- 工具失败语义：任一工具超时/异常 → 该步 `failed` + 会话 `failed`，`error_code` 只取 `TOOL_FAILED` / `TIMEOUT`；**不得静默**（C5 起 `list_siblings` 也是必需步）。
 - 单文件 ≤300 行；写码方自测通过后由独立验收方验收（K-63：写码方不验收自己的码）。
 
 ## 5. 提交前检查
 
 ```powershell
 python -m pytest -q
-python -m py_compile app/*.py
+python -m py_compile app/*.py app/tools/*.py
+python -m app.mcp --list                  # 必须只有 3 个只读工具、无写工具
+python -m agent.mcp --list                # 薄转发命令同样可用
 docker compose config --services          # 不应含 agent
 rg -n "transcript|OPENAI_API_KEY|password" app/   # 只允许出现字段名/注释，不允许真实值
 ```

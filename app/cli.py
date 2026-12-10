@@ -26,7 +26,17 @@ from app.orchestrator.prompts import GOALS
 from app.orchestrator.runner import Orchestrator
 from app.orchestrator.store import Store
 
-FAKE_SCENARIOS = ("ok", "schema_invalid", "tool_failed", "no_source", "siblings_failed")
+FAKE_SCENARIOS = (
+    "ok",
+    "schema_invalid",
+    "tool_failed",
+    "no_source",
+    "cross_material",
+    "siblings_failed",
+    "material_timeout",
+    "siblings_timeout",
+    "chat_timeout",
+)
 
 
 def build_parser() -> argparse.ArgumentParser:

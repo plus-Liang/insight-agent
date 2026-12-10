@@ -130,19 +130,44 @@ def test_non_done_task_is_rejected(store: Store) -> None:
     assert (result.status, result.error_code) == ("failed", "TOOL_FAILED")
 
 
-def test_optional_siblings_failure_does_not_fail_session(store: Store) -> None:
+def test_siblings_failure_fails_session(store: Store) -> None:
+    """C5 收紧后 list_siblings 是必需步：失败即该步 failed + 会话 failed，绝不静默继续。"""
     result = Orchestrator(store, FakeAClient(scenario="siblings_failed")).run(
         user_id="2", task_id="9", goal="action_items"
     )
 
-    assert result.status == "succeeded"
-    assert result.artifact is not None
+    assert (result.status, result.error_code) == ("failed", "TOOL_FAILED")
+    assert result.artifact is None
+    assert store.get_session(result.session_id)["status"] == "failed"
     steps = {step["tool"]: step for step in store.list_steps(result.session_id)}
+    assert set(steps) == {"get_material", "list_siblings"}  # extract 不再执行
     assert (steps["list_siblings"]["status"], steps["list_siblings"]["error_code"]) == (
         "failed",
         "TOOL_FAILED",
     )
-    assert store.get_meta(result.session_id, "list_siblings_status") == "TOOL_FAILED"
+    assert store.get_meta(result.session_id, "list_siblings_status") is None
+
+
+@pytest.mark.parametrize(
+    ("scenario", "failed_tool"),
+    [
+        ("material_timeout", "get_material"),
+        ("siblings_timeout", "list_siblings"),
+        ("chat_timeout", "extract_actions"),
+    ],
+)
+def test_tool_timeout_fails_step_and_session_with_timeout_code(
+    store: Store, scenario: str, failed_tool: str
+) -> None:
+    result = Orchestrator(store, FakeAClient(scenario=scenario)).run(
+        user_id="2", task_id="9", goal="action_items"
+    )
+
+    assert (result.status, result.error_code) == ("failed", "TIMEOUT")
+    assert result.reason == "session or step exceeded the time budget"
+    assert store.get_session(result.session_id)["status"] == "failed"
+    steps = {step["tool"]: step for step in store.list_steps(result.session_id)}
+    assert (steps[failed_tool]["status"], steps[failed_tool]["error_code"]) == ("failed", "TIMEOUT")
 
 
 def test_unsourced_action_item_is_dropped_and_never_stored(

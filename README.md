@@ -1,6 +1,6 @@
 # insight-agent（B 服务）
 
-录音纪要平台的「多场景材料 Agent」独立服务。P5-C3 交付仓库骨架；P5-C4 增加**主干编排与 CLI**（材料 → 计划 → 工具 → 产物 → 校验 → 交付）；工具/跨材料/MCP 与评测分别在 C5/C7。
+录音纪要平台的「多场景材料 Agent」独立服务。P5-C3 交付仓库骨架；P5-C4 交付**主干编排与 CLI**（材料 → 计划 → 工具 → 产物 → 校验 → 交付）；P5-C5 交付**四个独立工具 + 跨材料（同标签近 5 条）+ MCP 只读暴露**；评测在 C7、写回在 C6。
 
 > **边界**：B 不持有用户材料正文、不直连 A 的数据库、不持有模型 Key。完整约束见 [AGENT.md](AGENT.md)。
 
@@ -14,8 +14,12 @@ app/
   log.py        一行一条 JSON 的结构化日志（token 脱敏兜底）
   a_client.py   A internal 最小客户端（tasks/result/siblings/chat）
   schema.py     产物 schema：多余字段丢弃、无来源 action_item 丢弃
+  tools/        四个工具：material / siblings / actions / usage（MCP 复用同一层）
+  mcp_server.py 最小 stdio MCP：3 个只读工具，无写工具
+  mcp.py        python -m app.mcp 入口薄壳
   cli.py        编排 CLI（app.cli；agent.cli 为薄别名）
   orchestrator/ 状态机、计划执行、上下文白名单、SQLite 3 表、幂等
+agent/mcp.py    python -m agent.mcp 薄转发（与 agent.cli 同模式）
 tests/          pytest（不依赖 Docker）
 Dockerfile      python:3.12-slim，非 root，uvicorn :8090
 docker-compose.yml  profiles: ["agent"]，默认不启动，端口只绑 127.0.0.1
@@ -56,7 +60,37 @@ python -m app.cli run --task 1 --goal action_items --fake-a
 - `--goal` 仅 `action_items` / `weekly` / `study_plan`；成功打印 `succeeded` + 产物 JSON，失败打印 `failed` + `error_code` 且 exit 1。
 - SQLite 路径 `AGENT_DB_PATH`（默认 `./data/agent.db`），只有 3 张表：`session`（状态机/错误码/时间）、`step`（步号/工具/耗时/token）、`run_meta`（产物 JSON、调用计数等）；无 transcript/正文列。
 - 幂等键 `(user_id, task_id, goal)`：第二次 run 返回同一 `session_id`，不新增 step、不新增 A chat 调用。
-- `list_siblings` 在 C4 是**增强步**：失败只把该步标 `failed` 并写 `run_meta.list_siblings_status`，不拖垮主会话；C5 若要求硬失败再改为必需步。
+- C5 起 `list_siblings` 是**必需步**：任一工具超时/异常 → 该步 `failed`，会话 `failed` 且 `error_code` 为 `TOOL_FAILED` / `TIMEOUT`，不再静默跳过。
+
+## 四个工具与跨材料（P5-C5）
+
+| 工具 | 作用 | 边界 |
+|---|---|---|
+| `get_material(task_id, user_id)` | A internal tasks + result | 白名单重建 task/result，**无 transcript/raw_text** |
+| `list_siblings(task_id, user_id, limit=5)` | 同标签最近 5 条摘要 + todos | 只带 `done is not True` 的未完成 todos，补 `source_task_id` |
+| `extract_actions(material, siblings, goal)` | 走 A 内部 LLM 代理产出行动项 | 复用 C4 的 schema 校验与零编造丢弃 |
+| `report_usage(...)` | 从 step/run_meta 汇总 token | 只读，不写 A、不写库 |
+
+跨材料口径：**同标签近邻，不是全库检索**；不建向量库/全文索引。第二次会话会把第一次未完成 todo 带入产物，`who/what` 保持原文并带 `source_task_id`；已完成 todo 不带。
+
+```powershell
+# 同一个 SQLite 里跑两条同 scene 任务（fake A 的 cross_material 场景）
+python -m app.cli run --task 1 --goal action_items --fake-a cross_material
+python -m app.cli run --task 2 --goal action_items --fake-a cross_material
+# 第二次输出的 action_items 含 source_task_id: "1"（第一次未完成 todo）
+```
+
+## MCP（stdio，只读）
+
+```powershell
+python -m app.mcp --list          # 3 个只读工具；不要求 token、不写库
+python -m agent.mcp --list        # 卡面命令薄转发
+
+# 最小 JSON-RPC：initialize / tools/list / tools/call；stdout 单行 JSON，日志走 stderr
+python -m app.mcp
+```
+
+只暴露 `get_material` / `list_siblings` / `get_actions`（均 `readOnlyHint: true`），**没有写工具**；不监听端口、不写 SQLite、不自动写 A 的 todos（写回在 C6）。`get_actions` 是「取材料 → 取同标签近 5 条 → 走 A 代理抽取」的只读组合，不产生 A 侧写入。
 
 ## 默认不启动
 
@@ -90,10 +124,11 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt -r tests/requirements-test.txt
 python -m pytest -q
-python -m py_compile app/*.py
+python -m py_compile app/*.py app/tools/*.py
+python -m app.mcp --list
 ```
 
-测试不依赖 Docker：health/version、配置缺 token 的明确错误、日志 JSON 与 token 脱敏、httpx 客户端 base_url/token 头、compose/Dockerfile 静态断言，以及 C4 的状态机/幂等/SQLite 三表/CLI 正反例/`agent.cli` 别名。
+测试不依赖 Docker：health/version、配置缺 token 的明确错误、日志 JSON 与 token 脱敏、httpx 客户端 base_url/token 头、compose/Dockerfile 静态断言、C4 的状态机/幂等/SQLite 三表/CLI 正反例/`agent.cli` 别名，以及 C5 的工具单测（fake A / httpx MockTransport）、两条同 scene 任务的跨材料带入、已完成 todo 不带、`source_task_id`、工具超时 → 会话 failed、MCP `--list` 3 个只读工具、`tools/call` 只读与无 DB 残留。
 
 ## 构建镜像
 
@@ -113,4 +148,4 @@ docker build -t insight-agent:test .
 
 ## 不在本卡范围
 
-四个工具的正式实现与 MCP（C5）、写回（C6）、评测集（C7）。B **不直连模型、不读 A 数据库**：编排的 LLM 调用全部经 A 的 internal 代理。
+写回 A 的 todos（C6）、评测集与阈值（C7）、向量库/全文索引（P6）。B **不直连模型、不读 A 数据库**：编排与 MCP 的 LLM 调用全部经 A 的 internal 代理；MCP 不暴露任何写工具。

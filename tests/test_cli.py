@@ -91,6 +91,28 @@ def test_cli_rejects_unknown_goal(tmp_path: Path) -> None:
     assert "invalid choice" in result.stderr
 
 
+def _artifact_from(stdout: str) -> dict:
+    return json.loads(stdout.split("artifact:\n", 1)[1])
+
+
+def test_cli_cross_material_second_task_carries_first_pending_todo(tmp_path: Path) -> None:
+    first = _run_cli(tmp_path, "run", "--task", "1", "--goal", "action_items", "--fake-a", "cross_material")
+    assert first.returncode == 0, first.stderr
+    first_artifact = _artifact_from(first.stdout)
+    assert all(item["what"] != "已完成的历史事项" for item in first_artifact["action_items"])
+
+    second = _run_cli(tmp_path, "run", "--task", "2", "--goal", "action_items", "--fake-a", "cross_material")
+    assert second.returncode == 0, second.stderr
+    second_artifact = _artifact_from(second.stdout)
+    carried = [item for item in second_artifact["action_items"] if item["source_task_id"] == "1"]
+    carried_todo = next(item for item in carried if item["what"] == "补发上周纪要")
+    assert (carried_todo["who"], carried_todo["when"]) == ("李四", "周一")
+    assert all(item["what"] != "已完成的历史事项" for item in second_artifact["action_items"])
+    assert "FULL_TRANSCRIPT_MARKER" not in second.stdout
+    db_bytes = (tmp_path / "agent.db").read_bytes().decode("utf-8", errors="ignore")
+    assert "FULL_TRANSCRIPT_MARKER" not in db_bytes
+
+
 def test_cli_logs_are_single_line_json_without_secrets(tmp_path: Path) -> None:
     result = _run_cli(tmp_path, "run", "--task", "1", "--goal", "action_items", "--fake-a")
     assert result.returncode == 0
