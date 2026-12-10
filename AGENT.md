@@ -8,7 +8,7 @@
 2. **B 不持有模型 Key**：不读 `OPENAI_API_KEY` 之类，不直连模型厂商；所有 LLM 调用走 A 的 `/api/v1/internal/agent/chat`（A 选 key、记账、降级）。
 3. **B 不直连 A 的数据库**：不配 JDBC/psql，不读 A 的表；只走 A 的 internal API（`X-Agent-Token` + 内网来源校验）。
 4. **B 不默认启动、不对公网暴露**：compose 服务必须有 `profiles: ["agent"]`；端口只绑 `127.0.0.1:8090`；token 不进镜像、不进日志、不进异常消息。
-5. **MCP 只读**：只暴露 `get_material` / `list_siblings` / `get_actions` 三个只读工具，**不得暴露写工具**、不监听端口、不写 SQLite；写回 A 的 todos 只在 C6，且必须人工确认。
+5. **MCP 只读**：只暴露 `get_material` / `list_siblings` / `get_actions` 三个只读工具，**不得暴露写工具**、不监听端口、不写 SQLite；写回 A 的 todos 只在 C6，且必须人工确认。`app/deliver.py` 只投候选（`/internal/agent/candidates`），**不得调用** `/internal/agent/todos`、不得自动写待办。
 
 ## 2. 配置规则
 

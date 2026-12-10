@@ -17,6 +17,7 @@ app/
   tools/        四个工具：material / siblings / actions / usage（MCP 复用同一层）
   mcp_server.py 最小 stdio MCP：3 个只读工具，无写工具
   mcp.py        python -m app.mcp 入口薄壳
+  deliver.py    候选行动项交付（只投 /internal/agent/candidates，不写 todos）
   cli.py        编排 CLI（app.cli；agent.cli 为薄别名）
   orchestrator/ 状态机、计划执行、上下文白名单、SQLite 3 表、幂等
 agent/mcp.py    python -m agent.mcp 薄转发（与 agent.cli 同模式）
@@ -92,6 +93,25 @@ python -m app.mcp
 
 只暴露 `get_material` / `list_siblings` / `get_actions`（均 `readOnlyHint: true`），**没有写工具**；不监听端口、不写 SQLite、不自动写 A 的 todos（写回在 C6）。`get_actions` 是「取材料 → 取同标签近 5 条 → 走 A 代理抽取」的只读组合，不产生 A 侧写入。
 
+## 候选行动项交付（P5-C6）
+
+```powershell
+# 先跑 C4 拿到 session_id，再把该会话的 action_items 投递成 A 的候选行动项
+python -m app.cli run --task 9 --goal action_items --fake-a
+python -m app.deliver --task 9 --session <session_id> --user 1
+# succeeded
+# posted: 2
+# stored: 2
+```
+
+- 只读 `run_meta.artifact` 的 `action_items`，组装 7 个契约字段后 POST
+  A `/api/v1/internal/agent/candidates`（`X-Agent-Token` + `X-User-Id`）。
+- `agent_item_id = sha256(task_id|session_id|action_item_id)`，同会话重复投递在 A 侧按
+  `(task_id, session_id)` 幂等；**没有 action_items 时不发请求**。
+- **不调用** `/internal/agent/todos`、不自动写待办：用户必须在 A 任务详情页勾选后点「确认写入待办」。
+- 错误显式且不重试：超时 → `ATimeoutError`；401/403 → `AAuthError`；其它 4xx/5xx/坏 JSON →
+  `AClientError` / `ABadResponseError`；异常文本不含 token/正文。
+
 ## 默认不启动
 
 本仓所有服务都声明了 `profiles: ["agent"]`，因此：
@@ -148,4 +168,4 @@ docker build -t insight-agent:test .
 
 ## 不在本卡范围
 
-写回 A 的 todos（C6）、评测集与阈值（C7）、向量库/全文索引（P6）。B **不直连模型、不读 A 数据库**：编排与 MCP 的 LLM 调用全部经 A 的 internal 代理；MCP 不暴露任何写工具。
+A 侧待办的最终写回动作（C6 只交付候选；是否写入由用户在 A 详情页人工勾选）、评测集与阈值（C7）、向量库/全文索引（P6）。B **不直连模型、不读 A 数据库**：编排与 MCP 的 LLM 调用全部经 A 的 internal 代理；MCP 不暴露任何写工具，`app/deliver.py` 也只投候选、不写 todos。
