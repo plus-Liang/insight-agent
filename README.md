@@ -1,0 +1,96 @@
+# insight-agent（B 服务）
+
+录音纪要平台的「多场景材料 Agent」独立服务。P5-C3 只交付**仓库骨架**：FastAPI 应用、健康检查、配置、结构化日志、容器与 compose 接入；编排/工具/评测分别在后续卡（C4/C5/C7）。
+
+> **边界**：B 不持有用户材料正文、不直连 A 的数据库、不持有模型 Key。完整约束见 [AGENT.md](AGENT.md)。
+
+## 目录
+
+```
+app/
+  __init__.py   版本号
+  main.py       FastAPI 入口：/health、/version、启动日志
+  config.py     env-only 配置、ConfigError、调用 A 的 httpx 客户端
+  log.py        一行一条 JSON 的结构化日志（token 脱敏兜底）
+tests/          pytest（不依赖 Docker）
+Dockerfile      python:3.12-slim，非 root，uvicorn :8090
+docker-compose.yml  profiles: ["agent"]，默认不启动，端口只绑 127.0.0.1
+requirements.txt    运行期依赖（版本钉住）
+tests/requirements-test.txt  仅测试依赖
+```
+
+## 快速开始
+
+前置：A 主栈已起（默认 compose 网络 `meeting-notes_default`），且 A 已部署 P5-C1/C2 的 internal 接口。
+
+```powershell
+Copy-Item .env.example .env
+# 编辑 .env：填 AGENT_INTERNAL_TOKEN（与 A 的 .env 同值）
+
+docker compose --profile agent up -d --build
+curl.exe http://127.0.0.1:8090/health
+# {"status":"ok","version":"0.1.0"}
+curl.exe http://127.0.0.1:8090/version
+# {"version":"0.1.0","commit":"dev"}
+
+docker compose --profile agent down
+```
+
+`AGENT_INTERNAL_TOKEN` 缺失时服务**仍能启动**、`/health` 正常返回；只有真正调用 A 的 internal API 时，`create_internal_client()` 会抛 `ConfigError` 并在消息里指明缺哪个变量（不会打印任何 token 值）。
+
+## 默认不启动
+
+本仓所有服务都声明了 `profiles: ["agent"]`，因此：
+
+```powershell
+docker compose up -d            # 不会启动 agent（"no service selected"）
+docker compose config --services            # 输出不含 agent
+docker compose --profile agent config --services   # 输出含 agent
+```
+
+只有显式 `--profile agent` 才会创建/启动 B 容器，**不改变 A 主栈的默认行为**。
+
+## 环境变量
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `A_BASE_URL` | `http://app:8080` | A 的内网地址（compose 网络内用服务名） |
+| `AGENT_INTERNAL_TOKEN` | 空 | 服务间 token，与 A 的 `.env` 同值；**不入库、不进日志、不进镜像** |
+| `AGENT_DB_PATH` | `./data/agent.db` | 只存运行元数据的 SQLite；compose 挂 `agentdata` 卷到 `/app/data` |
+| `A_NETWORK` | `meeting-notes_default` | B 接入的 A compose 外部网络名（`external: true`） |
+| `GIT_SHA` | `dev` | 构建镜像时注入，`/version` 返回的 commit |
+| `AGENT_PORT` | 固定 `8090` | 仅容器内端口；宿主映射固定为 `127.0.0.1:8090`（不开放到公网） |
+
+注意：compose 给 `agent` 服务设了 `restart: unless-stopped`，`docker compose --profile agent down` 即可清场；named volume 用 `-v` 一并删除。
+
+## 本地开发与测试
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt -r tests/requirements-test.txt
+python -m pytest -q
+python -m py_compile app/*.py
+```
+
+测试不依赖 Docker：health/version、配置缺 token 的明确错误、日志 JSON 与 token 脱敏、httpx 客户端 base_url/token 头、compose/Dockerfile 静态断言。
+
+## 构建镜像
+
+```powershell
+docker build -t insight-agent:test .
+# 国内网络默认走清华源；海外可加 --build-arg PIP_INDEX_URL=https://pypi.org/simple
+```
+
+镜像内不含 `.env`、测试与文档；进程以 uid 10001 非 root 运行；健康检查内置在 Dockerfile（slim 无 curl，用 python 探活）。
+
+## 常见问题
+
+- **`network meeting-notes_default not found`**：先起 A 主栈，或在 `.env` 里把 `A_NETWORK` 改成实际网络名。
+- **`/version` 的 commit 是 `dev`**：本地构建未注入 `GIT_SHA`，属预期；发布侧用 `--build-arg GIT_SHA=<sha>`。
+- **调用 A 报 401/403/404**：确认 A 已部署 P5-C1/C2（本卡不验证 A 侧 internal 集成），并确认 token 与 A 一致。
+- **端口被占**：本服务只绑 `127.0.0.1:8090`；如需改宿主端口，改 compose 的 ports 左侧（不要改成 `0.0.0.0`）。
+
+## 不在本卡范围
+
+编排状态机（C4）、四个工具与 MCP（C5）、写回（C6）、评测集（C7）。本服务当前**不调模型**、**不读 A 数据库**。

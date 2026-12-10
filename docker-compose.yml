@@ -1,0 +1,38 @@
+# insight-agent（B 服务）—— 默认不启动，必须显式带 profile
+#   docker compose --profile agent up -d
+#   docker compose --profile agent down
+# 默认 `docker compose up` 不会启动 agent（所有服务都声明了 profiles）。
+# 需要接入 A 的 compose 网络：默认 meeting-notes_default（external，需先起 A 主栈）。
+
+services:
+  agent:
+    profiles: ["agent"]
+    build:
+      context: .
+      args:
+        GIT_SHA: ${GIT_SHA:-dev}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
+    image: insight-agent:${AGENT_IMAGE_TAG:-0.1.0}
+    environment:
+      # 只读这三个配置；compose 网络内用服务名 app
+      A_BASE_URL: ${A_BASE_URL:-http://app:8080}
+      # 与 A 的 .env 同值；缺失时 health 仍可起，调用 A 的客户端会报明确配置错误
+      AGENT_INTERNAL_TOKEN: ${AGENT_INTERNAL_TOKEN:-}
+      AGENT_DB_PATH: ${AGENT_DB_PATH:-./data/agent.db}
+    volumes:
+      - agentdata:/app/data
+    ports:
+      # 只绑本机回环，绝不暴露到公网
+      - "127.0.0.1:8090:8090"
+    networks:
+      - a_net
+    restart: unless-stopped
+
+networks:
+  a_net:
+    # 复用 A 的 compose 网络（外部网络，不由本仓创建）
+    name: ${A_NETWORK:-meeting-notes_default}
+    external: true
+
+volumes:
+  agentdata:

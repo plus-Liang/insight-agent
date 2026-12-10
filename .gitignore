@@ -1,0 +1,15 @@
+# 本地/临时文件
+.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+data/
+*.db
+*.sqlite3
+.idea/
+.vscode/
+*.log
