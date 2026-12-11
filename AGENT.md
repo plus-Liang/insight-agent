@@ -29,6 +29,7 @@
 - 不引入向量库/全文索引（P5 跨材料只取同标签最近 5 条；`list_siblings` 只带未完成 todos + `source_task_id`）。
 - 四个工具实现在 `app/tools/`，编排与 MCP **必须复用同一层**，不得再内联 A 调用；`extract_actions` 的产物必须过 `app/schema.py`（零编造丢弃）。
 - 工具失败语义：任一工具超时/异常 → 该步 `failed` + 会话 `failed`，`error_code` 只取 `TOOL_FAILED` / `TIMEOUT`；**不得静默**（C5 起 `list_siblings` 也是必需步）。
+- 运行时预算（P5-C7 放宽后固定）：A internal HTTP 默认 **60s**（连接 5s）；`extract_actions` chat `max_tokens` 默认/上限 **8192**；单步 **60s**、整会话 **120s**。任何一处放大不得突破整会话 120s（C7 harness 的 `--b-timeout` 默认 180s 是整会话子进程上限，不是单步预算）。
 - 单文件 ≤300 行；写码方自测通过后由独立验收方验收（K-63：写码方不验收自己的码）。
 
 ## 5. 提交前检查

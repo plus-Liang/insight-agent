@@ -18,7 +18,7 @@ import os
 import sys
 from typing import Sequence
 
-from app.a_client import AInternalClient
+from app.a_client import DEFAULT_TIMEOUT_S, AInternalClient
 from app.config import ConfigError, get_settings, require_a_base_url, require_internal_token
 from app.log import configure_logging, get_logger
 from app.orchestrator.fake_a import FakeAClient
@@ -64,7 +64,7 @@ def _make_client(args: argparse.Namespace) -> AInternalClient | FakeAClient:
     return AInternalClient(
         require_a_base_url(settings),
         require_internal_token(settings),
-        timeout=30.0,
+        timeout=DEFAULT_TIMEOUT_S,
     )
 
 

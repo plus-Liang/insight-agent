@@ -2,7 +2,7 @@
 
 只暴露固定错误码与固定英文原因，**不携带**请求/模型输出内容：
 - ``STEP_LIMIT``：计划步骤超过 6 步；
-- ``TIMEOUT``：单步 >30s 或整会话 >120s；
+- ``TIMEOUT``：单步 >60s 或整会话 >120s；
 - ``TOOL_FAILED``：必需工具（A internal API）调用失败；
 - ``SCHEMA_INVALID``：模型产物 JSON 校验失败。
 

@@ -7,7 +7,7 @@
 不再执行计划、不再调 A chat（step 与 llm_calls 都不增加）。
 
 计划默认 4 步，四个工具实现在 ``app.tools``（MCP 复用同一层），执行器强制 ≤6 步、
-单步 ≤30s、整会话 ≤120s；任一步失败（含 list_siblings）→ 该步/会话 ``failed``，不静默。
+单步 ≤60s、整会话 ≤120s；任一步失败（含 list_siblings）→ 该步/会话 ``failed``，不静默。
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ from app.schema import SchemaError, revalidate
 from app.tools import ExtractActionsSchemaError, ExtractActionsTool, GetMaterialTool, ListSiblingsTool, ReportUsageTool
 
 MAX_STEPS = 6
-STEP_TIMEOUT_S = 30.0
+STEP_TIMEOUT_S = 60.0
 SESSION_TIMEOUT_S = 120.0
 
 class Orchestrator:

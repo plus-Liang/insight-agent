@@ -226,7 +226,7 @@ class FakeAClient:
         user_id: str,
         task_id: str,
         messages: list[dict[str, str]],
-        max_tokens: int = 4096,
+        max_tokens: int = 8192,
         temperature: float = 0.2,
     ) -> ChatResult:
         self.chat_calls += 1
