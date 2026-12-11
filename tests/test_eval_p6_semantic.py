@@ -100,7 +100,7 @@ def test_judge_semantic_match_contract_and_cost() -> None:
 
     assert (outcome.tp, outcome.fp, outcome.fn) == (1, 0, 0)
     assert outcome.semantic_pairs == 1
-    assert seen["max_tokens"] == 256
+    assert seen["max_tokens"] == 1024
     assert seen["temperature"] == 0
     assert seen["task_id"] == 101
     assert seen["user_id"] == 1

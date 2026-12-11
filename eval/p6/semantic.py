@@ -6,7 +6,7 @@
 - 未命中的期望项取候选短名单（char bigram + 词重叠 top 3），逐条调 A 的
   ``POST /api/v1/internal/agent/chat`` 做 LLM judge；judge 只判定 ``what``/``when``
   语义等价（``who`` 已由前置条件锁死）。
-- judge 严格 JSON：``{"equivalent": true|false, "reason": "..."}``；``max_tokens=256``、
+- judge 严格 JSON：``{"equivalent": true|false, "reason": "..."}``；``max_tokens=1024``、
   ``temperature=0``；解析失败 / 调用失败 → 记为“不匹配”并记录，不伪造命中。
 - 缓存键 = ``expected_id + 输出 who/what/when 规范化哈希``；命中缓存不产生调用/成本。
 - judge 调用数、token、成本独立统计，不与 B 的 ``usage_record`` 混算。
@@ -29,7 +29,7 @@ from typing import Any, Iterator, Protocol, Sequence
 
 import httpx
 
-JUDGE_MAX_TOKENS = 256
+JUDGE_MAX_TOKENS = 1024
 JUDGE_TEMPERATURE = 0.0
 JUDGE_TIMEOUT_S = 60.0
 MAX_CONSECUTIVE_FAILURES = 5
