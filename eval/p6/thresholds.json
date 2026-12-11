@@ -1,0 +1,14 @@
+{
+  "dataset": "p6-50",
+  "frozen": true,
+  "updated_at": "2026-12-12T00:00:00+08:00",
+  "note": "P6-C3b 冻结口径；run.py 只读，无覆盖入口。指标定义见 eval/p6/metrics.py。",
+  "metrics": {
+    "action_f1": {"op": ">=", "value": 0.80},
+    "cross_material_accuracy": {"op": ">=", "value": 0.80},
+    "zero_fabrication": {"op": "==", "value": 1},
+    "field_completeness": {"op": ">=", "value": 0.90},
+    "cost_cny": {"op": "<=", "value": 0.20},
+    "p95_latency_s": {"op": "<=", "value": 90}
+  }
+}
