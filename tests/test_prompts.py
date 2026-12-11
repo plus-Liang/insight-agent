@@ -24,20 +24,40 @@ def test_three_goals_have_distinct_templates() -> None:
 
 
 @pytest.mark.parametrize("goal", GOALS)
-def test_schema_block_caps_actions_and_prefers_verbatim_todos(goal: str) -> None:
-    """C7 visible run 曾单样本 30–41 条：prompt 必须硬性限 5 条并优先逐字复用 todos。
+def test_schema_block_caps_actions_and_prefers_keypoints_over_todos(goal: str) -> None:
+    """P6 冒烟：A 的 todos 常是长对话句，prompt 必须先提炼 keypoints/snippets。
 
-    schema 不做硬拒绝（避免整份产物 SCHEMA_INVALID），所以上限只在 prompt 里钉。
+    schema 不做硬拒绝（避免整份产物 SCHEMA_INVALID），所以 5 条上限与来源优先级只在 prompt 里钉。
     """
     template = template_for(goal)
     assert "AT MOST 5 action items" in template
     assert "Never return 6 or more action items" in template
+    assert "counts current-material actions and" in template
+    assert "context.material.keypoints" in template
+    assert "context.snippets" in template
+    assert "Keypoints and snippets first" in template
+    assert "at most 30 characters" in template
+    assert "Todos are a fallback" in template
     assert "context.material.todos" in template
-    assert 'todo\'s "action" verbatim as "what"' in template
-    assert 'copy that todo\'s' in template
-    assert "never rewrite it to the current task id" in template
+    assert "longer than 40 characters" in template
+    assert "conversational sentence" in template
+    assert "speaker prefix" in template
+    assert "into a short imperative phrase first" in template
+    assert "never reuse the whole sentence as" in template
     assert "never invent an action just to reach 5" in template
     assert "supports only 1 action, return exactly 1" in template
+
+
+def test_prompt_requires_explicit_who_and_when() -> None:
+    """P6 冒烟：who 只认明确说话人/负责人/例句，when 只认明确时间，缺失必须 null。"""
+    template = template_for("action_items")
+    assert "explicit speaker" in template
+    assert "explicit owner/assignee" in template
+    assert "example sentence" in template
+    assert '"who" MUST be null' in template
+    assert '"when" MUST be null' in template
+    assert "Never infer a date" in template
+    assert "Never guess" in template
 
 
 def test_prompt_requires_at_least_one_related_carry_over() -> None:
