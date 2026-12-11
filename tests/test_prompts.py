@@ -23,6 +23,23 @@ def test_three_goals_have_distinct_templates() -> None:
         assert "Never guess" in template
 
 
+@pytest.mark.parametrize("goal", GOALS)
+def test_schema_block_caps_actions_and_prefers_verbatim_todos(goal: str) -> None:
+    """C7 visible run 曾单样本 30–41 条：prompt 必须硬性限 5 条并优先逐字复用 todos。
+
+    schema 不做硬拒绝（避免整份产物 SCHEMA_INVALID），所以上限只在 prompt 里钉。
+    """
+    template = template_for(goal)
+    assert "AT MOST 5 action items" in template
+    assert "Never return 6 or more action items" in template
+    assert "context.material.todos" in template
+    assert 'todo\'s "action" verbatim as "what"' in template
+    assert 'copy that todo\'s' in template
+    assert "never rewrite it to the current task id" in template
+    assert "never invent an action just to reach 5" in template
+    assert "supports only 1 action, return exactly 1" in template
+
+
 def test_build_messages_uses_goal_template_and_context_json() -> None:
     context = {"goal": "weekly", "material": {"summary": "s"}, "related": [], "snippets": []}
     messages = build_messages("weekly", context)

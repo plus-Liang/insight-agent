@@ -31,12 +31,23 @@ Return exactly one JSON object with this shape (extra fields are dropped):
   "notes": ["short caveats, may be empty"]
 }
 Rules:
+- Hard cap: return AT MOST 5 action items. If context.material.todos and
+  related[].todos together offer more than 5 distinct actions, keep only the 5 most
+  important, in this priority order: (1) actions with an explicit who or when,
+  (2) unfinished actions from the current material, (3) unfinished actions carried
+  over from "related". Never return 6 or more action items; duplicates of the same
+  action count once.
+- Prefer verbatim todos: for an action stated in context.material.todos, reuse that
+  todo's "action" verbatim as "what", and take "who"/"when" from the same todo.
+  Do not paraphrase or embellish a visible todo. Do not list a todo whose "done" is
+  true as an action item.
+- Reused todos: an action item reused from "related[].todos" MUST copy that todo's
+  "action", "who", "when" and "source_task_id" verbatim; never rewrite it to the current task id.
+- No padding: never invent an action just to reach 5. If the visible material
+  supports only 1 action, return exactly 1; if it supports none, return [].
 - Source ids: the current material's task id is context.material.task_id. An action item
   derived from the current material MAY set "source_task_id" to context.material.task_id;
   its "source_turn" may be null because only the structured summary is provided.
-- Reused todos: an action item reused from "related[].todos" MUST copy that todo's
-  "source_task_id" verbatim; never rewrite it to the current task id. Copy its
-  who/what/when unchanged.
 - "related" contains only unfinished todos from same-tag prior tasks. Completed todos
   must not be carried over; never invent related tasks.
 - Every action item MUST carry source_turn or source_task_id. Items without either are
