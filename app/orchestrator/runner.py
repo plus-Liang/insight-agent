@@ -11,6 +11,9 @@
 
 P6-C2：第 2 步改为 ``search_related``（BM25 同场景检索）。检索失败/无结果/被关闭时
 回退到 ``list_siblings``；回退本身仍失败时才按原语义终结会话（TOOL_FAILED/TIMEOUT）。
+
+P6-C3：步骤执行层拆到 ``app.orchestrator.steps.StepExecutionMixin``（本类继承），
+本模块只保留会话生命周期（幂等/状态机/预算/错误码映射/结果汇总），行为不变。
 """
 
 from __future__ import annotations
@@ -35,13 +38,13 @@ from app.orchestrator.errors import (
     StepTimeoutError,
     ToolFailureError,
 )
-from app.orchestrator.plan import PlanStep, RunContext, StepOutcome, validate_plan
+from app.orchestrator.plan import PlanStep, RunContext, validate_plan
 from app.orchestrator.prompts import is_supported_goal
 from app.orchestrator.result import RunResult, load_result, meta_int
+from app.orchestrator.steps import StepExecutionMixin
 from app.orchestrator.store import Store
 from app.schema import SchemaError, revalidate
 from app.tools import (
-    ExtractActionsSchemaError,
     ExtractActionsTool,
     GetMaterialTool,
     ListSiblingsTool,
@@ -53,7 +56,7 @@ MAX_STEPS = 6
 STEP_TIMEOUT_S = 60.0
 SESSION_TIMEOUT_S = 120.0
 
-class Orchestrator:
+class Orchestrator(StepExecutionMixin):
     """自研编排器（不引 LangChain/LangGraph）；A 调用全部经 ``AInternalClient``。"""
 
     def __init__(
@@ -179,174 +182,6 @@ class Orchestrator:
             llm_calls=ctx.llm_calls,
             total_tokens=ctx.total_tokens,
         )
-
-    # ---------------- step execution ----------------
-
-    def _run_step(self, step: PlanStep, ctx: RunContext) -> None:
-        t0 = self._now()
-        outcome = StepOutcome()
-        failure: Exception | None = None
-        error_code: str | None = None
-        try:
-            outcome = step.run(ctx) or StepOutcome()
-        except SchemaError:
-            error_code = SCHEMA_INVALID
-            failure = SchemaError("artifact schema validation failed")
-        except AClientError as exc:
-            error_code = TIMEOUT if exc.code == TIMEOUT else TOOL_FAILED
-            failure = StepTimeoutError("A call timed out") if error_code == TIMEOUT else ToolFailureError()
-        except OrchestrationFailure as exc:
-            error_code = exc.code
-            failure = exc
-        except Exception as exc:
-            error_code = TOOL_FAILED
-            failure = ToolFailureError()
-            self.log.warning(
-                "step_exception",
-                extra={"session_id": ctx.session_id, "tool": step.tool, "error_type": type(exc).__name__},
-            )
-        elapsed = self._now() - t0
-        if error_code is None and elapsed > self.step_timeout_s:
-            error_code = TIMEOUT
-            failure = StepTimeoutError("step exceeded the time budget")
-        latency_ms = max(0, int(round(elapsed * 1000)))
-        self.store.add_step(
-            ctx.session_id,
-            step.no,
-            step.tool,
-            "failed" if error_code else "succeeded",
-            latency_ms,
-            max(0, int(outcome.tokens)),
-            error_code,
-        )
-        self.log.info(
-            "step_done",
-            extra={
-                "session_id": ctx.session_id,
-                "step_no": step.no,
-                "tool": step.tool,
-                "status": "failed" if error_code else "succeeded",
-                "latency_ms": latency_ms,
-                "tokens": max(0, int(outcome.tokens)),
-                "error_code": error_code,
-            },
-        )
-        if error_code and step.optional and error_code != SCHEMA_INVALID:
-            self.store.set_meta(ctx.session_id, f"{step.tool}_status", error_code)
-            self.log.warning(
-                "optional_step_skipped",
-                extra={"session_id": ctx.session_id, "tool": step.tool, "error_code": error_code},
-            )
-            return
-        if failure is not None:
-            raise failure
-
-    # ---------------- default plan（4 个工具，DAG ≤6） ----------------
-
-    def _build_plan(self, ctx: RunContext) -> list[PlanStep]:
-        return [
-            PlanStep(1, "get_material", (), self._step_get_material),
-            # P6-C2：检索优先；失败/无结果/关闭时该步内部回退 list_siblings。
-            # 回退也失败时仍按 C5 语义让该步/会话 failed（不静默）。
-            PlanStep(2, "search_related", (1,), self._step_search_related),
-            PlanStep(3, "extract_actions", (1, 2), self._step_extract_actions),
-            PlanStep(4, "report_usage", (3,), self._step_report_usage),
-        ]
-
-    def _step_get_material(self, ctx: RunContext) -> StepOutcome:
-        material = self.get_material_tool.run(ctx.task_id, ctx.user_id)
-        task = material.get("task") if isinstance(material, dict) else {}
-        task = task if isinstance(task, dict) else {}
-        status = task.get("status")
-        if isinstance(status, str) and status != "DONE":
-            self.log.warning("task_not_done", extra={"session_id": ctx.session_id, "status": status})
-            raise ToolFailureError("task is not DONE")
-        ctx.scene = task.get("scene") if isinstance(task.get("scene"), str) else None
-        ctx.material = material
-        return StepOutcome()
-
-    def _step_search_related(self, ctx: RunContext) -> StepOutcome:
-        """同场景 BM25 检索；不可用/失败/无结果时回退 list_siblings，不阻塞会话。"""
-        if self.retrieval_enabled and self.search_related_tool is not None and ctx.scene:
-            try:
-                related = self.search_related_tool.run(
-                    ctx.material or {}, ctx.user_id, ctx.scene
-                )
-            except Exception as exc:  # 检索是增强项：异常只降级，不把正文写进日志
-                self._log_retrieval_fallback(ctx, f"error:{type(exc).__name__}")
-            else:
-                if related:
-                    ctx.siblings = related
-                    self.log.info(
-                        "retrieval_related",
-                        extra={"session_id": ctx.session_id, "related": len(related)},
-                    )
-                    return StepOutcome()
-                self._log_retrieval_fallback(ctx, "no_results")
-        else:
-            self._log_retrieval_fallback(ctx, self._retrieval_skip_reason(ctx))
-
-        # 回退沿用 P5 的 list_siblings；回退本身失败时仍按原语义终结会话。
-        ctx.siblings = self.list_siblings_tool.run(
-            ctx.task_id, ctx.user_id, limit=5, scene=ctx.scene
-        )
-        return StepOutcome()
-
-    def _retrieval_skip_reason(self, ctx: RunContext) -> str:
-        if not self.retrieval_enabled:
-            return "disabled"
-        if self.search_related_tool is None:
-            return "no_client"
-        if not ctx.scene:
-            return "no_scene"
-        return "unavailable"
-
-    def _log_retrieval_fallback(self, ctx: RunContext, reason: str) -> None:
-        self.log.warning(
-            "retrieval_fallback",
-            extra={"session_id": ctx.session_id, "reason": reason},
-        )
-
-    def _step_list_siblings(self, ctx: RunContext) -> StepOutcome:
-        ctx.siblings = self.list_siblings_tool.run(ctx.task_id, ctx.user_id, limit=5, scene=ctx.scene)
-        return StepOutcome()
-
-    def _step_extract_actions(self, ctx: RunContext) -> StepOutcome:
-        try:
-            result = self.extract_actions_tool.run(
-                ctx.material or {},
-                ctx.siblings,
-                ctx.goal,
-                user_id=ctx.user_id,
-            )
-        except ExtractActionsSchemaError as exc:
-            # 调用已经发生：即使产物校验失败，也如实计数后再抛给 _run_step 标 SCHEMA_INVALID
-            ctx.llm_calls += exc.llm_calls
-            ctx.total_tokens += exc.tokens
-            ctx.raw_output = exc.raw_output
-            self.store.set_meta(ctx.session_id, "llm_calls", str(ctx.llm_calls))
-            self.store.set_meta(ctx.session_id, "total_tokens", str(ctx.total_tokens))
-            raise
-        ctx.context = result.context
-        ctx.raw_output = result.raw_output
-        ctx.llm_calls += result.llm_calls
-        ctx.total_tokens += result.tokens
-        # 先把调用计数落库：即使随后 schema 校验失败，也不会把“已发生的 LLM 调用”记成 0
-        self.store.set_meta(ctx.session_id, "llm_calls", str(ctx.llm_calls))
-        self.store.set_meta(ctx.session_id, "total_tokens", str(ctx.total_tokens))
-        ctx.artifact = result.artifact
-        return StepOutcome(tokens=result.tokens)
-
-    def _step_report_usage(self, ctx: RunContext) -> StepOutcome:
-        report = self.report_usage_tool.run(
-            ctx.session_id,
-            llm_calls=ctx.llm_calls,
-            total_tokens=ctx.total_tokens,
-        )
-        self.store.set_meta(ctx.session_id, "total_tokens", str(report.total_tokens))
-        self.store.set_meta(ctx.session_id, "llm_calls", str(report.llm_calls))
-        self.store.set_meta(ctx.session_id, "usage_report", report.to_dict())
-        return StepOutcome()
 
     # ---------------- results ----------------
 
