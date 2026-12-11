@@ -8,6 +8,7 @@ A 的 internal result 端点按契约不返回 transcript，但 B **不依赖上
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 MAX_SIBLINGS = 5
@@ -23,6 +24,18 @@ MAX_TODOS = 20
 _OWNER_ALIASES = ("who", "owner")
 _WHEN_ALIASES = ("when", "deadline")
 _TODO_PASSTHROUGH_KEYS = ("done", "source_turn", "source_task_id")
+
+# P6-C3 冒烟发现：A 的 todos 有时把说话人写进 action（``"王五：直播预告文案周五之前肯定给..."``）
+# 而 ``owner`` 为 null。B 在归一化时按**保守**规则补 who：2–4 个中英文字母 + 冒号 + 正文；
+# 常见非人名前缀（注意/备注/TODO…）不拆，纯数字/单字/空正文也不拆，避免误伤正文。
+_SPEAKER_PREFIX = re.compile(r"^([\u4e00-\u9fa5A-Za-z]{2,4})\s*[：:]\s*(.+)$")
+_NON_NAME_PREFIXES = frozenset(
+    {
+        "注意", "备注", "提醒", "说明", "要求", "建议", "结论", "决定", "目标", "问题",
+        "待办", "跟进", "风险", "时间", "地点", "重点", "事项", "下一步", "本周", "下周",
+        "todo", "note", "fixme", "action", "owner", "deadline", "warning", "attention",
+    }
+)
 
 
 def _dict(value: Any) -> dict[str, Any]:
@@ -120,6 +133,22 @@ def _first_present(item: dict[str, Any], aliases: tuple[str, ...]) -> Any:
     return None
 
 
+def _split_speaker(action: Any, who: Any) -> tuple[str | None, Any]:
+    """从 ``action`` 的「人名：」前缀补 who，并只剥离前缀（保留正文原句）。
+
+    已有非空 who/owner 时一律不覆盖；前缀不像人名、或冒号后无正文时原样返回。
+    """
+    if _text(who) is not None or not isinstance(action, str):
+        return None, action
+    match = _SPEAKER_PREFIX.match(action.strip())
+    if match is None:
+        return None, action
+    prefix, rest = match.group(1), match.group(2).strip()
+    if not rest or prefix.lower() in _NON_NAME_PREFIXES:
+        return None, action
+    return prefix, rest
+
+
 def _todos(value: Any) -> list[dict[str, Any]]:
     """todo 白名单 + A/B 字段兼容：``owner``→``who``、``deadline``→``when``。"""
     if not isinstance(value, list):
@@ -128,11 +157,16 @@ def _todos(value: Any) -> list[dict[str, Any]]:
     for item in value[:MAX_TODOS]:
         if not isinstance(item, dict):
             continue
+        action = item.get("action")
+        who = _first_present(item, _OWNER_ALIASES)
+        prefix_who, action = _split_speaker(action, who)
         picked: dict[str, Any] = {}
         if "action" in item:
-            picked["action"] = item.get("action")
+            picked["action"] = action
         if any(alias in item for alias in _OWNER_ALIASES):
-            picked["who"] = _first_present(item, _OWNER_ALIASES)
+            picked["who"] = who
+        if prefix_who is not None:
+            picked["who"] = prefix_who
         if any(alias in item for alias in _WHEN_ALIASES):
             picked["when"] = _first_present(item, _WHEN_ALIASES)
         for key in _TODO_PASSTHROUGH_KEYS:
