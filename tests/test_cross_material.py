@@ -48,7 +48,7 @@ def test_second_task_carries_prior_unfinished_todo_with_source_task_id(tmp_path)
     # 两条任务各自的 step 都完整；任一步骤失败即会话失败（此处全成功）
     assert [step["tool"] for step in second.steps] == [
         "get_material",
-        "list_siblings",
+        "search_related",
         "extract_actions",
         "report_usage",
     ]

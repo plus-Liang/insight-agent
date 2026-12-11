@@ -14,11 +14,13 @@ services:
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
     image: insight-agent:${AGENT_IMAGE_TAG:-0.1.0}
     environment:
-      # 只读这三个配置；compose 网络内用服务名 app
+      # 只读这些配置；compose 网络内用服务名 app
       A_BASE_URL: ${A_BASE_URL:-http://app:8080}
       # 与 A 的 .env 同值；缺失时 health 仍可起，调用 A 的客户端会报明确配置错误
       AGENT_INTERNAL_TOKEN: ${AGENT_INTERNAL_TOKEN:-}
       AGENT_DB_PATH: ${AGENT_DB_PATH:-./data/agent.db}
+      # P6-C2 检索开关；false 时回退 list_siblings
+      AGENT_RETRIEVAL_ENABLED: ${AGENT_RETRIEVAL_ENABLED:-true}
     volumes:
       - agentdata:/app/data
     ports:

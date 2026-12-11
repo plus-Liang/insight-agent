@@ -43,6 +43,13 @@ Rules:
   true as an action item.
 - Reused todos: an action item reused from "related[].todos" MUST copy that todo's
   "action", "who", "when" and "source_task_id" verbatim; never rewrite it to the current task id.
+- Mandatory carry-over: when "related" contains at least one unfinished todo, your
+  action_items MUST include AT LEAST ONE of them (never zero). If one related todo clearly
+  conflicts with the current material or is already covered there, carry the next unfinished
+  one instead. Do not label a related todo as irrelevant: copy its "action", "who", "when"
+  and "source_task_id" verbatim. This carried item counts toward the 5-item cap; when the cap
+  would be exceeded, drop the least important current-material action instead of the
+  carried-over todo.
 - No padding: never invent an action just to reach 5. If the visible material
   supports only 1 action, return exactly 1; if it supports none, return [].
 - Source ids: the current material's task id is context.material.task_id. An action item

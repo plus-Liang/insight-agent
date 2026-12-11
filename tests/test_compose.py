@@ -34,9 +34,15 @@ def test_port_is_loopback_only() -> None:
     assert not any("0.0.0.0" in str(port) for port in agent["ports"])
 
 
-def test_env_contract_has_only_three_keys() -> None:
+def test_env_contract_has_expected_keys() -> None:
     env = _compose()["services"]["agent"]["environment"]
-    assert set(env) == {"A_BASE_URL", "AGENT_INTERNAL_TOKEN", "AGENT_DB_PATH"}
+    assert set(env) == {
+        "A_BASE_URL",
+        "AGENT_INTERNAL_TOKEN",
+        "AGENT_DB_PATH",
+        "AGENT_RETRIEVAL_ENABLED",
+    }
+    assert env["AGENT_RETRIEVAL_ENABLED"] == "${AGENT_RETRIEVAL_ENABLED:-true}"
 
 
 def test_joins_a_external_network() -> None:

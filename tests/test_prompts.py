@@ -40,6 +40,18 @@ def test_schema_block_caps_actions_and_prefers_verbatim_todos(goal: str) -> None
     assert "supports only 1 action, return exactly 1" in template
 
 
+def test_prompt_requires_at_least_one_related_carry_over() -> None:
+    """P6-C2 沿用 C7 规则：related 非空时必须至少带入 1 条未完成项，逐字复制来源字段。"""
+    template = template_for("action_items")
+    assert "Mandatory carry-over" in template
+    assert "MUST include AT LEAST ONE" in template
+    assert "(never zero)" in template
+    assert "carry the next unfinished" in template
+    assert 'copy its "action", "who", "when"' in template
+    assert "counts toward the 5-item cap" in template
+    assert "drop the least important current-material action" in template
+
+
 def test_build_messages_uses_goal_template_and_context_json() -> None:
     context = {"goal": "weekly", "material": {"summary": "s"}, "related": [], "snippets": []}
     messages = build_messages("weekly", context)

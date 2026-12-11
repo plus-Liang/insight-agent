@@ -41,7 +41,7 @@ def test_success_state_machine_and_four_steps(store: Store) -> None:
     steps = store.list_steps(session["id"])
     assert [step["tool"] for step in steps] == [
         "get_material",
-        "list_siblings",
+        "search_related",
         "extract_actions",
         "report_usage",
     ]

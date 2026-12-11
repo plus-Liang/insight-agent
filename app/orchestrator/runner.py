@@ -6,8 +6,11 @@
 幂等：``(user_id, task_id, goal)`` 已存在时直接返回同一 session（``reused=True``），
 不再执行计划、不再调 A chat（step 与 llm_calls 都不增加）。
 
-计划默认 4 步，四个工具实现在 ``app.tools``（MCP 复用同一层），执行器强制 ≤6 步、
-单步 ≤60s、整会话 ≤120s；任一步失败（含 list_siblings）→ 该步/会话 ``failed``，不静默。
+计划默认 4 步，工具实现在 ``app.tools``（MCP 复用同一层），执行器强制 ≤6 步、
+单步 ≤60s、整会话 ≤120s；任一步失败 → 该步/会话 ``failed``，不静默。
+
+P6-C2：第 2 步改为 ``search_related``（BM25 同场景检索）。检索失败/无结果/被关闭时
+回退到 ``list_siblings``；回退本身仍失败时才按原语义终结会话（TOOL_FAILED/TIMEOUT）。
 """
 
 from __future__ import annotations
@@ -15,9 +18,10 @@ from __future__ import annotations
 import json
 import time
 import uuid
-from typing import Callable, Sequence
+from typing import Any, Callable, Sequence
 
 from app.a_client import AClientError, AInternalClient
+from app.config import get_settings
 from app.log import get_logger
 from app.orchestrator.errors import (
     ERROR_REASONS,
@@ -36,7 +40,14 @@ from app.orchestrator.prompts import is_supported_goal
 from app.orchestrator.result import RunResult, load_result, meta_int
 from app.orchestrator.store import Store
 from app.schema import SchemaError, revalidate
-from app.tools import ExtractActionsSchemaError, ExtractActionsTool, GetMaterialTool, ListSiblingsTool, ReportUsageTool
+from app.tools import (
+    ExtractActionsSchemaError,
+    ExtractActionsTool,
+    GetMaterialTool,
+    ListSiblingsTool,
+    ReportUsageTool,
+    SearchRelatedTool,
+)
 
 MAX_STEPS = 6
 STEP_TIMEOUT_S = 60.0
@@ -54,13 +65,25 @@ class Orchestrator:
         max_steps: int = MAX_STEPS,
         step_timeout_s: float = STEP_TIMEOUT_S,
         session_timeout_s: float = SESSION_TIMEOUT_S,
+        materials_client: Any | None = None,
+        retrieval_enabled: bool | None = None,
     ) -> None:
         self.store = store
-        # 四个工具是 P5-C5 的唯一实现；编排只负责计划/状态/落库，不再内联 A 调用
+        # 工具是唯一实现层；编排只负责计划/状态/落库，不再内联 A 调用。
+        # P6-C2：materials_client 由调用方注入（CLI 用真 A，测试用 fake）；未注入时
+        # search_related 不可用，会自动回退 list_siblings。
         self.get_material_tool = GetMaterialTool(client)
         self.list_siblings_tool = ListSiblingsTool(client)
         self.extract_actions_tool = ExtractActionsTool(client)
         self.report_usage_tool = ReportUsageTool(store)
+        self.retrieval_enabled = (
+            get_settings().agent_retrieval_enabled
+            if retrieval_enabled is None
+            else bool(retrieval_enabled)
+        )
+        self.search_related_tool = (
+            SearchRelatedTool(materials_client) if materials_client is not None else None
+        )
         self._now = now or time.monotonic
         self.max_steps = max_steps
         self.step_timeout_s = step_timeout_s
@@ -223,8 +246,9 @@ class Orchestrator:
     def _build_plan(self, ctx: RunContext) -> list[PlanStep]:
         return [
             PlanStep(1, "get_material", (), self._step_get_material),
-            # C5 起跨材料是必需步：失败该步 failed 且整会话 failed（不再 silent skip）
-            PlanStep(2, "list_siblings", (1,), self._step_list_siblings),
+            # P6-C2：检索优先；失败/无结果/关闭时该步内部回退 list_siblings。
+            # 回退也失败时仍按 C5 语义让该步/会话 failed（不静默）。
+            PlanStep(2, "search_related", (1,), self._step_search_related),
             PlanStep(3, "extract_actions", (1, 2), self._step_extract_actions),
             PlanStep(4, "report_usage", (3,), self._step_report_usage),
         ]
@@ -240,6 +264,48 @@ class Orchestrator:
         ctx.scene = task.get("scene") if isinstance(task.get("scene"), str) else None
         ctx.material = material
         return StepOutcome()
+
+    def _step_search_related(self, ctx: RunContext) -> StepOutcome:
+        """同场景 BM25 检索；不可用/失败/无结果时回退 list_siblings，不阻塞会话。"""
+        if self.retrieval_enabled and self.search_related_tool is not None and ctx.scene:
+            try:
+                related = self.search_related_tool.run(
+                    ctx.material or {}, ctx.user_id, ctx.scene
+                )
+            except Exception as exc:  # 检索是增强项：异常只降级，不把正文写进日志
+                self._log_retrieval_fallback(ctx, f"error:{type(exc).__name__}")
+            else:
+                if related:
+                    ctx.siblings = related
+                    self.log.info(
+                        "retrieval_related",
+                        extra={"session_id": ctx.session_id, "related": len(related)},
+                    )
+                    return StepOutcome()
+                self._log_retrieval_fallback(ctx, "no_results")
+        else:
+            self._log_retrieval_fallback(ctx, self._retrieval_skip_reason(ctx))
+
+        # 回退沿用 P5 的 list_siblings；回退本身失败时仍按原语义终结会话。
+        ctx.siblings = self.list_siblings_tool.run(
+            ctx.task_id, ctx.user_id, limit=5, scene=ctx.scene
+        )
+        return StepOutcome()
+
+    def _retrieval_skip_reason(self, ctx: RunContext) -> str:
+        if not self.retrieval_enabled:
+            return "disabled"
+        if self.search_related_tool is None:
+            return "no_client"
+        if not ctx.scene:
+            return "no_scene"
+        return "unavailable"
+
+    def _log_retrieval_fallback(self, ctx: RunContext, reason: str) -> None:
+        self.log.warning(
+            "retrieval_fallback",
+            extra={"session_id": ctx.session_id, "reason": reason},
+        )
 
     def _step_list_siblings(self, ctx: RunContext) -> StepOutcome:
         ctx.siblings = self.list_siblings_tool.run(ctx.task_id, ctx.user_id, limit=5, scene=ctx.scene)

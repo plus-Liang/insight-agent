@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     agent_internal_token: SecretStr = SecretStr("")
     # 只存运行元数据的 SQLite 路径（相对 WORKDIR /app 即 /app/data/agent.db）
     agent_db_path: str = DEFAULT_DB_PATH
+    # P6-C2：跨材料 BM25 检索开关（默认开；关掉后回退到 list_siblings）
+    agent_retrieval_enabled: bool = True
 
 
 @lru_cache(maxsize=1)

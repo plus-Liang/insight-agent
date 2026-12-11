@@ -153,7 +153,7 @@ def test_non_done_task_is_rejected(store: Store) -> None:
 
 
 def test_siblings_failure_fails_session(store: Store) -> None:
-    """C5 收紧后 list_siblings 是必需步：失败即该步 failed + 会话 failed，绝不静默继续。"""
+    """检索不可用时回退 list_siblings；回退失败仍按原语义 failed，绝不静默继续。"""
     result = Orchestrator(store, FakeAClient(scenario="siblings_failed")).run(
         user_id="2", task_id="9", goal="action_items"
     )
@@ -162,19 +162,19 @@ def test_siblings_failure_fails_session(store: Store) -> None:
     assert result.artifact is None
     assert store.get_session(result.session_id)["status"] == "failed"
     steps = {step["tool"]: step for step in store.list_steps(result.session_id)}
-    assert set(steps) == {"get_material", "list_siblings"}  # extract 不再执行
-    assert (steps["list_siblings"]["status"], steps["list_siblings"]["error_code"]) == (
+    assert set(steps) == {"get_material", "search_related"}  # extract 不再执行
+    assert (steps["search_related"]["status"], steps["search_related"]["error_code"]) == (
         "failed",
         "TOOL_FAILED",
     )
-    assert store.get_meta(result.session_id, "list_siblings_status") is None
+    assert store.get_meta(result.session_id, "search_related_status") is None
 
 
 @pytest.mark.parametrize(
     ("scenario", "failed_tool"),
     [
         ("material_timeout", "get_material"),
-        ("siblings_timeout", "list_siblings"),
+        ("siblings_timeout", "search_related"),
         ("chat_timeout", "extract_actions"),
     ],
 )

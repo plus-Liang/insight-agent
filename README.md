@@ -14,7 +14,8 @@ app/
   log.py        一行一条 JSON 的结构化日志（token 脱敏兜底）
   a_client.py   A internal 最小客户端（tasks/result/siblings/chat）
   schema.py     产物 schema：多余字段丢弃、无来源 action_item 丢弃
-  tools/        四个工具：material / siblings / actions / usage（MCP 复用同一层）
+  tools/        工具：material / siblings / retrieval / actions / usage（MCP 复用同一层）
+  retrieval/    P6-C1 BM25 内存索引 + A materials 客户端（不索引 transcript）
   mcp_server.py 最小 stdio MCP：3 个只读工具，无写工具
   mcp.py        python -m app.mcp 入口薄壳
   deliver.py    候选行动项交付（只投 /internal/agent/candidates，不写 todos）
@@ -61,18 +62,21 @@ python -m app.cli run --task 1 --goal action_items --fake-a
 - `--goal` 仅 `action_items` / `weekly` / `study_plan`；成功打印 `succeeded` + 产物 JSON，失败打印 `failed` + `error_code` 且 exit 1。
 - SQLite 路径 `AGENT_DB_PATH`（默认 `./data/agent.db`），只有 3 张表：`session`（状态机/错误码/时间）、`step`（步号/工具/耗时/token）、`run_meta`（产物 JSON、调用计数等）；无 transcript/正文列。
 - 幂等键 `(user_id, task_id, goal)`：第二次 run 返回同一 `session_id`，不新增 step、不新增 A chat 调用。
-- C5 起 `list_siblings` 是**必需步**：任一工具超时/异常 → 该步 `failed`，会话 `failed` 且 `error_code` 为 `TOOL_FAILED` / `TIMEOUT`，不再静默跳过。
+- 第 2 步是 `search_related`（P6-C2）：检索失败/无结果/`AGENT_RETRIEVAL_ENABLED=false` 时回退 `list_siblings`；
+  回退本身失败仍按原语义让该步/会话 `failed`，`error_code` 为 `TOOL_FAILED` / `TIMEOUT`，不静默跳过。
 
-## 四个工具与跨材料（P5-C5）
+## 工具与跨材料（P5-C5 / P6-C2）
 
 | 工具 | 作用 | 边界 |
 |---|---|---|
 | `get_material(task_id, user_id)` | A internal tasks + result | 白名单重建 task/result，**无 transcript/raw_text** |
 | `list_siblings(task_id, user_id, limit=5)` | 同标签最近 5 条摘要 + todos | 只带 `done is not True` 的未完成 todos，补 `source_task_id` |
+| `search_related(material, user_id, scene, limit=5)` | 同场景材料 BM25 检索 top 5 | 只索引 summary/keypoints/snippets/todos；排除当前 task；日志只记条数 |
 | `extract_actions(material, siblings, goal)` | 走 A 内部 LLM 代理产出行动项 | 复用 C4 的 schema 校验与零编造丢弃 |
 | `report_usage(...)` | 从 step/run_meta 汇总 token | 只读，不写 A、不写库 |
 
-跨材料口径：**同标签近邻，不是全库检索**；不建向量库/全文索引。第二次会话会把第一次未完成 todo 带入产物，`who/what` 保持原文并带 `source_task_id`；已完成 todo 不带。
+跨材料口径：先拉同场景材料（默认 30 条候选）做纯 Python BM25 重排，取 top 5；检索不可用时回退同标签最近 5 条。
+不建向量库/云检索，不索引 transcript。第二次会话会把第一次未完成 todo 带入产物，`who/what` 保持原文并带 `source_task_id`；已完成 todo 不带。
 
 ```powershell
 # 同一个 SQLite 里跑两条同 scene 任务（fake A 的 cross_material 场景）
@@ -131,6 +135,7 @@ docker compose --profile agent config --services   # 输出含 agent
 | `A_BASE_URL` | `http://app:8080` | A 的内网地址（compose 网络内用服务名） |
 | `AGENT_INTERNAL_TOKEN` | 空 | 服务间 token，与 A 的 `.env` 同值；**不入库、不进日志、不进镜像** |
 | `AGENT_DB_PATH` | `./data/agent.db` | 只存运行元数据的 SQLite；compose 挂 `agentdata` 卷到 `/app/data` |
+| `AGENT_RETRIEVAL_ENABLED` | `true` | P6-C2 同场景 BM25 检索开关；`false` 时回退 `list_siblings` |
 | `A_NETWORK` | `meeting-notes_default` | B 接入的 A compose 外部网络名（`external: true`） |
 | `GIT_SHA` | `dev` | 构建镜像时注入，`/version` 返回的 commit |
 | `AGENT_PORT` | 固定 `8090` | 仅容器内端口；宿主映射固定为 `127.0.0.1:8090`（不开放到公网） |

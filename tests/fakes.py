@@ -69,6 +69,47 @@ _TASKS: dict[str, dict[str, Any]] = {
 }
 
 
+def first_task_material() -> dict[str, Any]:
+    """把 ``_TASKS["1"]`` 压成 A materials 接口的扁平形状（todos 仍是 owner/deadline）。"""
+    result = _TASKS["1"]["result"]
+    return {
+        "task_id": 1,
+        "scene": "meeting",
+        "summary": result["summary"],
+        "keypoints": copy.deepcopy(result["keypoints"]),
+        "snippets": [{"text": text} for text in result["snippets"]],
+        "todos": copy.deepcopy(result["todos"]),
+    }
+
+
+def second_task_material() -> dict[str, Any]:
+    """当前 task=2 自身的材料；用于检索时验证「排除当前 task」。"""
+    result = _TASKS["2"]["result"]
+    return {
+        "task_id": 2,
+        "scene": "meeting",
+        "summary": result["summary"],
+        "keypoints": copy.deepcopy(result["keypoints"]),
+        "snippets": [{"text": text} for text in result["snippets"]],
+        "todos": copy.deepcopy(result["todos"]),
+    }
+
+
+class FakeMaterialsClient:
+    """``MaterialsClient`` 的 duck type：返回固定材料或抛错，并记录每次调用。"""
+
+    def __init__(self, items: list[dict[str, Any]] | None = None, *, error: Exception | None = None):
+        self.items = list(items or [])
+        self.error = error
+        self.calls: list[dict[str, Any]] = []
+
+    def get_materials(self, scene: str, *, user_id: str | int, limit: int = 10) -> list[dict[str, Any]]:
+        self.calls.append({"scene": scene, "user_id": str(user_id), "limit": limit})
+        if self.error is not None:
+            raise self.error
+        return copy.deepcopy(self.items[:limit])
+
+
 class TwoTaskFakeA:
     """同 scene 两条任务；第二次 chat 会把第一次的未完成 todo 带入产物。"""
 

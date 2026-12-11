@@ -25,6 +25,7 @@ from app.orchestrator.fake_a import FakeAClient
 from app.orchestrator.prompts import GOALS
 from app.orchestrator.runner import Orchestrator
 from app.orchestrator.store import Store
+from app.retrieval import MaterialsClient
 
 FAKE_SCENARIOS = (
     "ok",
@@ -68,6 +69,16 @@ def _make_client(args: argparse.Namespace) -> AInternalClient | FakeAClient:
     )
 
 
+def _make_materials_client(args: argparse.Namespace, settings) -> MaterialsClient | None:
+    """P6-C2：真 A 模式才创建材料检索客户端；fake-a / 关闭检索时返回 None。"""
+    if args.fake_a or not settings.agent_retrieval_enabled:
+        return None
+    return MaterialsClient(
+        require_a_base_url(settings),
+        require_internal_token(settings),
+    )
+
+
 def _print_result(result) -> int:
     print(result.status)
     print(f"session_id: {result.session_id}")
@@ -87,13 +98,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     configure_logging(os.environ.get("AGENT_LOG_LEVEL", "INFO"), stream=sys.stderr)
     log = get_logger("cli")
     settings = get_settings()
+    client = None
+    materials_client = None
     try:
         client = _make_client(args)
+        materials_client = _make_materials_client(args, settings)
     except ConfigError as exc:
+        if client is not None:
+            client.close()
         print("failed")
         print(f"reason: {exc}")
         return 1
-    orchestrator = Orchestrator(Store(settings.agent_db_path), client)
+    retrieval_enabled = settings.agent_retrieval_enabled and args.fake_a is None
+    orchestrator = Orchestrator(
+        Store(settings.agent_db_path),
+        client,
+        materials_client=materials_client,
+        retrieval_enabled=retrieval_enabled,
+    )
     try:
         result = orchestrator.run(user_id=str(args.user), task_id=str(args.task), goal=args.goal)
     except Exception as exc:  # 防御：CLI 不把 traceback/内容打到 stdout
@@ -103,6 +125,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     finally:
         client.close()
+        if materials_client is not None:
+            materials_client.close()
     return _print_result(result)
 
 
