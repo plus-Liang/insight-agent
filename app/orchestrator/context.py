@@ -129,7 +129,8 @@ def build_context(
     return {
         "goal": goal,
         "material": {
-            "task_id": task.get("task_id", task.get("id", task_id)),
+            # 模型必须知道「当前材料」的 id，才能区分本材料 action 与 related 复用项
+            "task_id": task.get("task_id") or task.get("id") or task_id,
             "scene": task.get("scene") or result.get("scene"),
             "summary": _clip(_text(result.get("summary")), SUMMARY_CHARS),
             "keypoints": _keypoints(result.get("keypoints")),

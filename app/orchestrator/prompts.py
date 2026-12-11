@@ -31,11 +31,16 @@ Return exactly one JSON object with this shape (extra fields are dropped):
   "notes": ["short caveats, may be empty"]
 }
 Rules:
-- Every action item MUST carry source_turn (a turn in this task) or source_task_id
-  (a related task). Items without either are discarded by the validator.
-- "related" contains only unfinished todos from same-tag prior tasks. When you reuse
-  one, copy its who/what/when and source_task_id verbatim. Never bring completed todos
-  and never invent related tasks.
+- Source ids: the current material's task id is context.material.task_id. An action item
+  derived from the current material MAY set "source_task_id" to context.material.task_id;
+  its "source_turn" may be null because only the structured summary is provided.
+- Reused todos: an action item reused from "related[].todos" MUST copy that todo's
+  "source_task_id" verbatim; never rewrite it to the current task id. Copy its
+  who/what/when unchanged.
+- "related" contains only unfinished todos from same-tag prior tasks. Completed todos
+  must not be carried over; never invent related tasks.
+- Every action item MUST carry source_turn or source_task_id. Items without either are
+  discarded by the validator.
 - who and when must be null when the material does not state them. Never guess.
 - confidence is a number between 0 and 1.
 - Output JSON only; no markdown fences, no commentary.

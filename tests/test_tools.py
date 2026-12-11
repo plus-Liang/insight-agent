@@ -123,6 +123,82 @@ def test_list_siblings_tool_keeps_only_unfinished_todos_with_source_task_id() ->
     assert "LEAK" not in json.dumps(result, ensure_ascii=False)
 
 
+def test_get_material_tool_maps_a_owner_deadline_todos_to_who_when() -> None:
+    """A 的 internal todos 是 {action, owner, deadline, done}；B 输出 who/when。"""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/result"):
+            return httpx.Response(
+                200,
+                json={
+                    "task_id": 927,
+                    "scene": "meeting",
+                    "todos": [
+                        {"action": "补发上周纪要", "owner": "李四", "deadline": "周一", "done": False},
+                        {"action": "确认预算", "owner": None, "deadline": None, "done": True},
+                    ],
+                },
+            )
+        return httpx.Response(200, json={"task_id": 927, "scene": "meeting"})
+
+    client = _client(handler)
+    try:
+        material = GetMaterialTool(client).run("927", "2")
+    finally:
+        client.close()
+
+    assert material["result"]["todos"] == [
+        {"action": "补发上周纪要", "who": "李四", "when": "周一", "done": False},
+        {"action": "确认预算", "who": None, "when": None, "done": True},
+    ]
+    assert "owner" not in json.dumps(material, ensure_ascii=False)
+    assert "deadline" not in json.dumps(material, ensure_ascii=False)
+
+
+def test_list_siblings_tool_maps_a_owner_deadline_and_fills_source_task_id() -> None:
+    """跨材料：A 形状未完成项 → who/when 不丢；已完成仍过滤；补 sibling task id。"""
+    siblings = [
+        {
+            "task_id": 927,
+            "scene": "meeting",
+            "summary": "第一次周会",
+            "todos": [
+                {"action": "补发上周纪要", "owner": "李四", "deadline": "周一", "done": False},
+                {"action": "确认预算", "owner": None, "deadline": None, "done": False},
+                {"action": "已完成的历史事项", "owner": "王五", "deadline": "昨天", "done": True},
+            ],
+        }
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=siblings)
+
+    client = _client(handler)
+    try:
+        result = ListSiblingsTool(client).run("928", "2")
+    finally:
+        client.close()
+
+    assert [item["task_id"] for item in result] == ["927"]
+    assert result[0]["todos"] == [
+        {
+            "action": "补发上周纪要",
+            "who": "李四",
+            "when": "周一",
+            "done": False,
+            "source_task_id": "927",
+        },
+        {
+            "action": "确认预算",
+            "who": None,
+            "when": None,
+            "done": False,
+            "source_task_id": "927",
+        },
+    ]
+    assert "已完成的历史事项" not in json.dumps(result, ensure_ascii=False)
+
+
 def test_list_siblings_tool_filters_cross_scene_when_scene_given() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(

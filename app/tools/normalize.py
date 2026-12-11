@@ -18,7 +18,11 @@ FIELD_CHARS = 500
 MAX_KEYPOINTS = 10
 MAX_TODOS = 20
 
-_TODO_KEYS = ("action", "who", "when", "done", "source_turn", "source_task_id")
+# A 的 internal todos 用 ``owner``/``deadline``（P5-C7 真实 smoke 暴露）；B 的对外字段
+# 固定为 ``who``/``when``。两者都接受，但只输出 who/when，且不修改 A 的原始字段。
+_OWNER_ALIASES = ("who", "owner")
+_WHEN_ALIASES = ("when", "deadline")
+_TODO_PASSTHROUGH_KEYS = ("done", "source_turn", "source_task_id")
 
 
 def _dict(value: Any) -> dict[str, Any]:
@@ -107,14 +111,33 @@ def structured_result(result: Any) -> dict[str, Any]:
     return normalized
 
 
+def _first_present(item: dict[str, Any], aliases: tuple[str, ...]) -> Any:
+    """按别名顺序取第一个非空值（``who`` 优先于 ``owner``，``when`` 优先于 ``deadline``）。"""
+    for key in aliases:
+        value = item.get(key)
+        if value is not None and value != "":
+            return value
+    return None
+
+
 def _todos(value: Any) -> list[dict[str, Any]]:
+    """todo 白名单 + A/B 字段兼容：``owner``→``who``、``deadline``→``when``。"""
     if not isinstance(value, list):
         return []
     result: list[dict[str, Any]] = []
     for item in value[:MAX_TODOS]:
         if not isinstance(item, dict):
             continue
-        picked = {key: item.get(key) for key in _TODO_KEYS if key in item}
+        picked: dict[str, Any] = {}
+        if "action" in item:
+            picked["action"] = item.get("action")
+        if any(alias in item for alias in _OWNER_ALIASES):
+            picked["who"] = _first_present(item, _OWNER_ALIASES)
+        if any(alias in item for alias in _WHEN_ALIASES):
+            picked["when"] = _first_present(item, _WHEN_ALIASES)
+        for key in _TODO_PASSTHROUGH_KEYS:
+            if key in item:
+                picked[key] = item.get(key)
         if picked:
             result.append(picked)
     return result
