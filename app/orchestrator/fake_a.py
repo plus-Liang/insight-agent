@@ -145,7 +145,7 @@ class FakeAClient:
                 "result": {
                     "task_id": task_id,
                     "scene": "meeting",
-                    "summary": f"第{task_id}次周会摘要。",
+                    "summary": f"第{task_id}次周会摘要：接续上次未完成的补发上周纪要。",
                     "keypoints": [{"title": "预算", "detail": "周五前出初稿"}],
                     "todos": _cross_material_todos(str(task_id)),
                     "snippets": ["片段一"],
@@ -167,7 +167,7 @@ class FakeAClient:
             "result": {
                 "task_id": task_id,
                 "scene": "meeting",
-                "summary": "周会确认了预算与客户反馈两件事。",
+                "summary": "周会确认了预算与客户反馈两件事，并接续上次的补发上次纪要。",
                 "keypoints": [
                     {"title": "预算", "detail": "周五前出初稿"},
                     {"title": "客户反馈", "detail": "整理清单"},

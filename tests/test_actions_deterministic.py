@@ -7,7 +7,9 @@
   2-gram Jaccard ≥ 0.6，且 who 一致）→ ``source_task_id`` 改指 related、
   ``source_turn`` 有就沿用、``carried_over=True``；what/who/when 保留当前值。
   一条 related 只归属一次；当前 todo 本身不删除。
-- 总数上限 5；跨材料最多追加 1 条未被归属的未完成项（source 指向该 sibling）。
+- 总数上限 5；跨材料最多追加 1 条未归属项：按与当前 summary/keypoints/todos 的
+  相关性（2-gram Jaccard + 共享实体词加权）排序，取最高一条；与当前 action 重复、
+  无关（得分 0）的候选不追加。
 - 去重键 ``(action, who, source_task_id)``；``done is True`` 不产出。
 - 当前材料没有可用未完成 todo → 保留 LLM 的 action_items（兜底）。
 """
@@ -128,7 +130,7 @@ def test_nine_todos_reserve_one_slot_for_one_related_pending_item() -> None:
         }
     ]
     result = ExtractActionsTool(ArtifactClient()).run(
-        _material(947, _todos(9)), siblings, "action_items"
+        _material(947, _todos(9), summary="上次会议遗留：补发上周纪要"), siblings, "action_items"
     )
 
     items = result.artifact["action_items"]
@@ -163,7 +165,9 @@ def test_related_item_is_skipped_when_source_is_current_task() -> None:
             ],
         },
     ]
-    result = ExtractActionsTool(ArtifactClient()).run(_material(9, _todos(2)), siblings, "action_items")
+    result = ExtractActionsTool(ArtifactClient()).run(
+        _material(9, _todos(2), summary="上次会议要补发上周纪要"), siblings, "action_items"
+    )
 
     source_ids = [item["source_task_id"] for item in result.artifact["action_items"]]
     assert source_ids == ["9", "9", "M1"]
@@ -416,7 +420,9 @@ def test_attributed_related_todo_is_not_appended_again() -> None:
             ],
         )
     ]
-    result = ExtractActionsTool(ArtifactClient()).run(_material(947, todos), siblings, "weekly")
+    result = ExtractActionsTool(ArtifactClient()).run(
+        _material(947, todos, summary="会后提交短视频脚本并同步尾款工单进展"), siblings, "weekly"
+    )
 
     items = result.artifact["action_items"]
     assert len(items) == 5
@@ -491,7 +497,7 @@ def test_context_still_never_contains_transcript_or_related_transcript() -> None
             "task_id": "M1",
             "summary": "历史",
             "todos": [
-                {"action": "历史未完成", "who": "李四", "when": None, "done": False, "source_task_id": "M1"}
+                {"action": "历史摘要未完成", "who": "李四", "when": None, "done": False, "source_task_id": "M1"}
             ],
             "transcript": "RELATED_LEAK_TRANSCRIPT",
         }
@@ -504,3 +510,208 @@ def test_context_still_never_contains_transcript_or_related_transcript() -> None
     assert "RELATED_LEAK_TRANSCRIPT" not in sent
     assert json.loads(sent)["material"]["todos"][0]["action"] == "事项1"
     assert len(result.artifact["action_items"]) == 2
+
+
+def test_p5_001_shape_appends_relevant_template_review_over_unrelated_related() -> None:
+    """p5-001 形状：944 的「提交新短信模板审核」按相关性胜出，而不是 unrelated/首条。"""
+
+    material = {
+        "task": {"task_id": 945, "user_id": "2", "status": "DONE", "scene": "meeting"},
+        "result": {
+            "task_id": 945,
+            "scene": "meeting",
+            "summary": (
+                "会议中途检查三月两条线。调度器改造设计稿已评审、代码完成，联调本周进行；"
+                "退避间隔拟由十五秒改为三十秒起步；降级方案因旧通道补发模板审核临近先挂起；"
+                "模板审核期间投诉零新增。李四安排两人写联调报告，王五整理补发记录存档。"
+            ),
+            "keypoints": [
+                {"title": "调度器改造进度", "detail": "设计稿已评审通过，代码已完成，联调安排在本周进行。"},
+                {"title": "投诉与补发记录", "detail": "模板审核期间投诉无新增，补发记录整理存档供审计。"},
+            ],
+            "todos": [
+                {"action": "安排两人写联调报告，带退避间隔对比数据并发群", "who": "李四", "when": "周五晚之前", "done": False},
+                {"action": "整理补发记录存档，供以后审计", "who": "王五", "when": None, "done": False},
+                {"action": "联调时验证退避间隔改为三十秒起步", "who": None, "when": "联调的时候", "done": False},
+            ],
+        },
+    }
+    siblings = [
+        {  # 排在前面的无关 related：旧逻辑会直接取它的第一条
+            "task_id": "960",
+            "scene": "meeting",
+            "summary": "市场活动复盘：礼品采购与场地布置",
+            "todos": [{"action": "整理活动模板", "who": "赵六", "when": "周六", "done": False}],
+        },
+        {
+            "task_id": "944",
+            "scene": "meeting",
+            "summary": "三月迭代规划会：支付重试和消息通知，短信新模板审核受阻，降级方案周五前发群",
+            "todos": [
+                {"action": "整理办公室绿植", "who": "王五", "when": None, "done": False},
+                {"action": "编写短信降级方案并发群", "who": "王五", "when": "周五前", "done": False},
+                {"action": "提交新短信模板审核", "who": "王五", "when": None, "done": False},
+            ],
+        },
+    ]
+    result = ExtractActionsTool(ArtifactClient()).run(material, siblings, "action_items")
+
+    appended = [item for item in result.artifact["action_items"] if item.get("carried_over") is True]
+    assert [item["what"] for item in appended] == ["提交新短信模板审核"]
+    assert appended[0]["source_task_id"] == "944"
+    assert "整理活动模板" not in [item["what"] for item in result.artifact["action_items"]]
+
+
+def test_p5_016_shape_prefers_reading_chapter_seven_over_unrelated() -> None:
+    """p5-016 形状：「提前阅读教材第七章」按相关性胜出，而不是无关条目或首条。"""
+
+    material = {
+        "task": {"task_id": 970, "user_id": "2", "status": "DONE", "scene": "course"},
+        "result": {
+            "task_id": 970,
+            "scene": "course",
+            "summary": (
+                "本次课讲类与对象；作业讲评指出质数判断的边界；本周作业是把掷骰子游戏改造成类形式，"
+                "并阅读教材第七章并对照代码理解。"
+            ),
+            "keypoints": [
+                {"title": "教材复习要求", "detail": "教材第七章对应今天所讲的类与对象等内容，阅读时应对照代码理解。"}
+            ],
+            "todos": [
+                {"action": "将上次掷骰子游戏改造成类形式并重新提交", "who": "老师", "when": "周日晚十点", "done": False},
+                {"action": "阅读教材第七章并对照代码", "who": "老师", "when": None, "done": False},
+            ],
+        },
+    }
+    siblings = [
+        {
+            "task_id": "969",
+            "scene": "course",
+            "summary": "函数与模块：作用域与模块导入；作业三题；下讲类，提前看教材第七章",
+            "todos": [
+                {"action": "报名下月普通话考试", "who": "老师", "when": None, "done": False},
+                {"action": "完成判断质数的函数作业题", "who": None, "when": "周五晚上十点前", "done": False},
+                {"action": "提前阅读教材第七章", "who": "老师", "when": None, "done": False},
+            ],
+        }
+    ]
+    result = ExtractActionsTool(ArtifactClient()).run(material, siblings, "action_items")
+
+    appended = [item for item in result.artifact["action_items"] if item.get("carried_over") is True]
+    assert [item["what"] for item in appended] == ["提前阅读教材第七章"]
+    assert appended[0]["source_task_id"] == "969"
+
+
+def test_unrelated_related_todos_are_not_appended() -> None:
+    """没有任何共享词的 related todo 不追加（不再无条件取第一条）。"""
+
+    material = _material(9, [{"action": "提交预算初稿", "owner": "张三", "deadline": "周五", "done": False}], summary="周会确认预算与客户反馈")
+    siblings = [
+        _sibling(
+            "M1",
+            [
+                {"action": "预定周末球场地", "who": "赵六", "when": "周六", "done": False},
+                {"action": "清洗空调滤网", "who": "王五", "when": None, "done": False},
+            ],
+        )
+    ]
+    result = ExtractActionsTool(ArtifactClient()).run(material, siblings, "action_items")
+
+    items = result.artifact["action_items"]
+    assert [item["what"] for item in items] == ["提交预算初稿"]
+    assert all("carried_over" not in item for item in items)
+
+
+def test_related_action_duplicating_current_todo_is_not_appended() -> None:
+    """related 的 action 与当前 todo 重复（即使 who 不同、不触发归属）也不追加。"""
+
+    material = _material(
+        9,
+        [{"action": "提交预算初稿", "owner": "张三", "deadline": "周五", "done": False}],
+        summary="周会确认提交预算初稿",
+    )
+    siblings = [
+        _sibling(
+            "M1",
+            [{"action": "提交预算初稿", "who": "李四", "when": "周五", "done": False}],
+        )
+    ]
+    result = ExtractActionsTool(ArtifactClient()).run(material, siblings, "action_items")
+
+    items = result.artifact["action_items"]
+    assert [item["what"] for item in items] == ["提交预算初稿"]
+    assert items[0]["source_task_id"] == "9"
+    assert all("carried_over" not in item for item in items)
+
+
+def test_related_action_duplicating_current_todo_beyond_selected_cap_is_skipped() -> None:
+    """重复判定覆盖当前**全部** todos：第 6 条不在截断槽位里也不能被追加。"""
+
+    todos = _todos(5)
+    todos.append({"action": "整理补发记录存档", "owner": "王五", "deadline": None, "done": False})
+    todos.append({"action": "事项7", "owner": "负责人7", "deadline": "周7", "done": False})
+    material = _material(947, todos, summary="会后整理补发记录存档供审计")
+    siblings = [
+        _sibling(
+            "M1",
+            [{"action": "整理补发记录存档", "who": "王五", "when": None, "done": False}],
+        )
+    ]
+    result = ExtractActionsTool(ArtifactClient()).run(material, siblings, "action_items")
+
+    items = result.artifact["action_items"]
+    assert len(items) == 5
+    assert all("carried_over" not in item for item in items)
+    assert [item["what"] for item in items].count("整理补发记录存档") == 0  # 前 5 条里没有它
+
+
+def test_no_current_summary_still_ranks_related_by_keypoints_and_todos() -> None:
+    """当前 summary 缺失时用 keypoints/当前 todos 兜底，仍能选出相关 related。"""
+
+    material = _material(
+        9,
+        [{"action": "阅读教材第七章并对照代码", "owner": "老师", "deadline": None, "done": False}],
+        summary=None,
+    )
+    material["result"]["keypoints"] = [
+        {"title": "教材复习要求", "detail": "提前阅读教材第七章，对照代码理解类的写法。"}
+    ]
+    siblings = [
+        _sibling(
+            "M1",
+            [
+                {"action": "预定周末球场地", "who": "赵六", "when": "周六", "done": False},
+                {"action": "提前阅读教材第七章", "who": "老师", "when": None, "done": False},
+            ],
+        )
+    ]
+    result = ExtractActionsTool(ArtifactClient()).run(material, siblings, "action_items")
+
+    appended = [item for item in result.artifact["action_items"] if item.get("carried_over") is True]
+    assert [item["what"] for item in appended] == ["提前阅读教材第七章"]
+
+
+def test_related_append_ranking_is_deterministic() -> None:
+    """同一输入重复构造，追加项、顺序、来源完全一致。"""
+
+    material = {
+        "task": {"task_id": 945, "user_id": "2", "status": "DONE", "scene": "meeting"},
+        "result": {
+            "task_id": 945,
+            "scene": "meeting",
+            "summary": "模板审核期间投诉零新增，补发记录整理存档。",
+            "todos": [{"action": "整理补发记录存档，供以后审计", "who": "王五", "when": None, "done": False}],
+        },
+    }
+    siblings = [
+        _sibling(
+            "944",
+            [
+                {"action": "提交新短信模板审核", "who": "王五", "when": None, "done": False},
+                {"action": "手动补发投诉用户短信", "who": "王五", "when": "今天下班前", "done": False},
+            ],
+        )
+    ]
+    first = ExtractActionsTool(ArtifactClient()).run(material, siblings, "action_items")
+    second = ExtractActionsTool(ArtifactClient()).run(material, siblings, "action_items")
+    assert first.artifact["action_items"] == second.artifact["action_items"]

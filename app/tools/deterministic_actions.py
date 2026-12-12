@@ -14,8 +14,13 @@
   改指向那条 related todo 的 task_id，``source_turn`` 有就沿用，并标记
   ``carried_over=True``；what/who/when 一律保留当前材料的值，当前 todo 本身不删除。
   一条 related todo 最多归属一次；``who`` 一侧为空另一侧非空视为不一致（不猜）。
-- 跨材料 ``siblings`` 最多追加 **1 条**未被归属过的未完成项（优先 source_task_id
-  不在当前、且未出现在已选项里的第一条）；总数硬上限 5，追加前先预留 1 个槽位；
+- 跨材料 ``siblings`` 最多追加 **1 条**未被归属过的未完成项：对所有 siblings 的
+  未完成 todo 计算与「当前 summary + keypoints + 当前 todos 的 action」的相关性
+  （中文 2-gram Jaccard + 共享实体词加权，summary/keypoints 的实体出现权重更高；
+  再乘一个由 sibling 摘要与当前材料相关度归一化得到的先验 [1, 2]），取最高一条。
+  与当前 todos 的 action 重复的候选、空 action、已归属/已选候选一律跳过；最高分
+  为 0（没有任何共享词）时不追加，避免把无关 related 塞进产物。总数硬上限 5，
+  追加前先预留 1 个槽位；
 - 去重键 ``(action, who, source_task_id)``，同键只留一条；已被归属的 related todo
   不会再作为追加项重复出现。
 
@@ -40,6 +45,15 @@ MAX_ACTION_ITEMS = 5
 # 来源归属阈值：归一化（去空白/标点、大小写）后 action 完全相同，或中文 2-gram
 # Jaccard 达到该值，且 who 一致，才把当前 todo 归到 related 的 task_id。
 RELATED_ACTION_MIN_JACCARD = 0.6
+
+# 追加条选择：共享实体词最短 2 字（中文 2-gram 起）。summary/keypoints 是材料里
+# 更稳定的结构化事实，实体出现按 2 计权；当前 todos 的原文噪声更大，按 1 计权。
+ENTITY_MIN_CHARS = 2
+# 实体词最长按 24 字扫描：中文实体/短语极少超过该长度，同时避免 500 字长 action
+# 在多个参照片段上做 O(n²) 子串匹配拖慢确定性复用。
+MAX_ENTITY_CHARS = 24
+SUMMARY_ENTITY_WEIGHT = 2
+TODO_ENTITY_WEIGHT = 1
 
 _PUNCTUATION = re.compile(r"[\s\W_]+", re.UNICODE)
 
@@ -100,6 +114,89 @@ def _action_similarity(left: str, right: str) -> float:
     if not union:
         return 0.0
     return len(left_grams & right_grams) / len(union)
+
+
+def _bigram_jaccard(left_norm: str, right_norm: str) -> float:
+    """两段已归一化文本的中文 2-gram Jaccard（0..1）。"""
+    if not left_norm or not right_norm:
+        return 0.0
+    left_grams, right_grams = _bigrams(left_norm), _bigrams(right_norm)
+    union = left_grams | right_grams
+    if not union:
+        return 0.0
+    return len(left_grams & right_grams) / len(union)
+
+
+def _material_reference(
+    material: dict[str, Any],
+    current: list[dict[str, Any]],
+) -> tuple[str, list[tuple[str, int]]]:
+    """追加条的相关性参照：当前 summary + keypoints + 当前 todos 的 action。
+
+    返回 ``(拼接后的归一化文本, [(归一化片段, 实体计权)])``；summary/keypoints 权重
+    高于当前 todos，缺失 summary 时 keypoints/todos 仍可兜底。
+    """
+    normalized = structured_result(_material_result(material))
+    parts: list[tuple[str, int]] = []
+    summary = _text(normalized.get("summary"))
+    if summary is not None:
+        parts.append((_normalized_action(summary), SUMMARY_ENTITY_WEIGHT))
+    keypoints = normalized.get("keypoints")
+    if isinstance(keypoints, list):
+        for keypoint in keypoints:
+            if not isinstance(keypoint, dict):
+                continue
+            for value in (keypoint.get("title"), keypoint.get("detail")):
+                text = _text(value)
+                if text is not None:
+                    parts.append((_normalized_action(text), SUMMARY_ENTITY_WEIGHT))
+    for todo in current:
+        parts.append((_normalized_action(todo["action"]), TODO_ENTITY_WEIGHT))
+    parts = [(text, weight) for text, weight in parts if text]
+    reference = "".join(text for text, _weight in parts)
+    return reference, parts
+
+
+def _shared_entity_terms(candidate: str, parts: list[tuple[str, int]]) -> list[tuple[str, int]]:
+    """candidate 与参照片段的最长公共实体词（≥2 字，互不覆盖）及其加权出现次数。
+
+    按长度从长到短贪心：长词优先，避免「模板审核」被拆成「模板」「审核」两个
+    泛词；已覆盖的字符不再复用。只统计真正出现在某个片段里的词，不跨字段拼接。
+    """
+    covered = [False] * len(candidate)
+    terms: list[tuple[str, int]] = []
+    upper = min(len(candidate), MAX_ENTITY_CHARS)
+    for length in range(upper, ENTITY_MIN_CHARS - 1, -1):
+        for start in range(0, len(candidate) - length + 1):
+            if any(covered[start : start + length]):
+                continue
+            piece = candidate[start : start + length]
+            occurrences = sum(text.count(piece) * weight for text, weight in parts)
+            if not occurrences:
+                continue
+            terms.append((piece, occurrences))
+            for offset in range(start, start + length):
+                covered[offset] = True
+    return terms
+
+
+def _related_relevance(action: str, reference: str, parts: list[tuple[str, int]]) -> float:
+    """related todo 与当前材料的相关性 = 2-gram Jaccard + 共享实体词加权。"""
+    candidate = _normalized_action(action)
+    if not candidate:
+        return 0.0
+    jaccard = _bigram_jaccard(candidate, reference)
+    entity_score = (
+        sum(len(term) ** 2 * weight for term, weight in _shared_entity_terms(candidate, parts))
+        / len(candidate)
+    )
+    return jaccard + entity_score
+
+
+def _sibling_relevance(summary: str | None, reference: str) -> float:
+    """sibling 摘要与当前材料的相关度（只用于归一化先验，不改变追加文本）。"""
+    normalized = _normalized_action(summary) if summary is not None else ""
+    return _bigram_jaccard(normalized, reference)
 
 
 def _who_compatible(current_who: str | None, related_who: str | None) -> bool:
@@ -168,6 +265,7 @@ def _related_candidates(
                     "when": _text(todo.get("when")),
                     "source_task_id": source_id,
                     "source_turn": source_turn,
+                    "sibling_summary": _text(sibling.get("summary")),
                     "used": False,
                 }
             )
@@ -208,27 +306,52 @@ def _dedupe_key(todo: dict[str, Any]) -> tuple[str, str | None, str | None]:
 def _related_todo(
     candidates: list[dict[str, Any]],
     selected: list[dict[str, Any]],
+    current: list[dict[str, Any]],
+    reference: str,
+    parts: list[tuple[str, int]],
 ) -> dict[str, Any] | None:
-    """跨材料最多追加 1 条：未被归属、且未出现在已选项里的第一条。"""
+    """跨材料最多追加 1 条：对全部 sibling 未完成 todo 按相关性取最高。
+
+    - 跳过已归属/已选/空 action/与**当前全部 todos** action 重复的候选；
+    - 相关性 = 中文 2-gram Jaccard + 共享实体词加权；再乘 sibling 先验
+      ``1 + sibling 摘要相关度 / 最高相关度``（范围 [1, 2]），让同主题 sibling
+      的 todo 优先，避免其它材料里偶然重词的长句抢占；
+    - 最高分为 0（没有任何共享词）时不追加（无关 related 不选）；
+    - 同分保留先出现者（sibling、todo 原顺序），保证确定性。
+    """
+    current_actions = {_normalized_action(todo["action"]) for todo in current}
     known = {_dedupe_key(todo) for todo in selected}
     known_normalized = {
         (_normalized_action(todo["action"]), todo.get("who"), todo.get("source_task_id"))
         for todo in selected
     }
-    for candidate in candidates:
+    sibling_relevance = [
+        _sibling_relevance(candidate.get("sibling_summary"), reference)
+        for candidate in candidates
+    ]
+    max_relevance = max(sibling_relevance, default=0.0)
+
+    best: dict[str, Any] | None = None
+    best_score = 0.0
+    for index, candidate in enumerate(candidates):
         if candidate["used"]:
+            continue
+        normalized = _normalized_action(candidate["action"])
+        if not normalized or normalized in current_actions:
             continue
         if _dedupe_key(candidate) in known:
             continue
-        normalized_key = (
-            _normalized_action(candidate["action"]),
-            candidate.get("who"),
-            candidate.get("source_task_id"),
-        )
+        normalized_key = (normalized, candidate.get("who"), candidate.get("source_task_id"))
         if normalized_key in known_normalized:
             continue
-        return candidate
-    return None
+        score = _related_relevance(candidate["action"], reference, parts)
+        if score <= 0:
+            continue
+        if max_relevance > 0:
+            score *= 1.0 + sibling_relevance[index] / max_relevance
+        if score > best_score:  # 严格大于 = 同分保留先出现者（确定性）
+            best, best_score = candidate, score
+    return best
 
 
 def _to_action_item(todo: dict[str, Any], index: int) -> dict[str, Any]:
@@ -252,8 +375,8 @@ def build_deterministic_action_items(
 ) -> list[dict[str, Any]] | None:
     """返回确定性 action_items；当前材料无可用未完成 todo 时返回 ``None``。
 
-    上限 5 条：先给当前 todos 留 4 个槽（按原顺序截断）做来源归属，再尝试追加 1 条
-    未被归属的 related；没有可追加项时当前 todos 最多取 5 条。
+    上限 5 条：先给当前 todos 留 4 个槽（按原顺序截断）做来源归属，再按相关性
+    追加 1 条 related；没有可追加项时当前 todos 最多取 5 条。
     """
     if not isinstance(material, dict):
         return None
@@ -266,11 +389,12 @@ def build_deterministic_action_items(
         return None
 
     candidates = _related_candidates(siblings, task_id)
+    reference, parts = _material_reference(material, current)
     # 先按「可能追加 1 条 related」预留槽位，再实际判断是否有可追加项：
     # 这样 9 条当前 todos 时不会先塞满 5 条、把 related 挤掉。
     selected = current[: MAX_ACTION_ITEMS - 1]
     _attribute_related(selected, candidates)
-    related = _related_todo(candidates, selected)
+    related = _related_todo(candidates, selected, current, reference, parts)
     if related is None:
         selected = current[:MAX_ACTION_ITEMS]
         _attribute_related(selected, candidates)

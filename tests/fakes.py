@@ -55,7 +55,7 @@ _TASKS: dict[str, dict[str, Any]] = {
         "result": {
             "task_id": "2",
             "scene": "meeting",
-            "summary": "第二次周会：准备周报，并接续上次未完成事项。",
+            "summary": "第二次周会：准备周报，并接续上次未完成的补发上周纪要。",
             "keypoints": [{"title": "周报", "detail": "周五前"}],
             "todos": [
                 {"action": "准备周报", "owner": "张三", "deadline": "周五", "done": False},
