@@ -31,22 +31,16 @@ Return exactly one JSON object with this shape (extra fields are dropped):
   "notes": ["short caveats, may be empty"]
 }
 Rules:
-- Hard cap: return AT MOST 5 action items. The cap counts current-material actions and
-  carried-over related todos together. If the current material and related[].todos
-  together offer more than 5 distinct actions, keep only the 5 most important, in this
-  priority order: (1) actions with an explicit who or when, (2) unfinished actions from
-  the current material, (3) unfinished actions carried over from "related".
-  Never return 6 or more action items; duplicates of the same action count once.
-- Keypoints and snippets first: for the current material, prefer distilling actions from
-  context.material.keypoints ("title"/"detail") and context.snippets. Write "what" as a
-  concise imperative phrase of at most 30 characters; never copy a long discussion
-  sentence as "what".
-- Todos are a fallback: use context.material.todos only when keypoints and snippets do not
-  already state the action. If a todo's "action" reads like a conversational sentence,
-  starts with a speaker prefix such as "李四：" (a name followed by a colon), or is
-  longer than 40 characters, clean it into a short imperative phrase first, or skip it;
-  never reuse the whole sentence as "what". Do not list a todo whose "done" is true as an
-  action item.
+- Hard cap: return AT MOST 5 action items. If context.material.todos and
+  related[].todos together offer more than 5 distinct actions, keep only the 5 most
+  important, in this priority order: (1) actions with an explicit who or when,
+  (2) unfinished actions from the current material, (3) unfinished actions carried
+  over from "related". Never return 6 or more action items; duplicates of the same
+  action count once.
+- Prefer verbatim todos: for an action stated in context.material.todos, reuse that
+  todo's "action" verbatim as "what", and take "who"/"when" from the same todo.
+  Do not paraphrase or embellish a visible todo. Do not list a todo whose "done" is
+  true as an action item.
 - Reused todos: an action item reused from "related[].todos" MUST copy that todo's
   "action", "who", "when" and "source_task_id" verbatim; never rewrite it to the current task id.
 - Mandatory carry-over: when "related" contains at least one unfinished todo, your
@@ -65,11 +59,7 @@ Rules:
   must not be carried over; never invent related tasks.
 - Every action item MUST carry source_turn or source_task_id. Items without either are
   discarded by the validator.
-- who: only take an owner stated explicitly in the material (an explicit speaker, an
-  explicit owner/assignee, or an example sentence that names one). If no who is stated,
-  "who" MUST be null. Never guess.
-- when: only take an explicit time or deadline stated in the material. If none is
-  stated, "when" MUST be null. Never infer a date.
+- who and when must be null when the material does not state them. Never guess.
 - confidence is a number between 0 and 1.
 - Output JSON only; no markdown fences, no commentary.
 """.strip()
@@ -78,8 +68,7 @@ _TEMPLATES: dict[str, str] = {
     "action_items": (
         "You are the action-item extractor of a meeting assistant. "
         "Goal: action_items. Read the material and produce concrete, assignable action items "
-        "for the user. Prefer actions stated in the summary, keypoints or snippets; fall "
-        "back to todos only when those do not state the action; "
+        "for the user. Prefer actions stated in the summary, keypoints, todos or snippets; "
         "merge duplicates; keep each action small enough to finish in one sitting.\n\n"
         + _SCHEMA_BLOCK
     ),
