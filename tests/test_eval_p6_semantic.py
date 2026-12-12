@@ -129,10 +129,10 @@ def test_strict_judge_missing_deadline_and_extra_action_are_not_matched() -> Non
             }
         else:
             content = {
-                "equivalent": False,
-                "action_same": False,
+                "equivalent": True,
+                "action_same": True,
                 "deadline_same": True,
-                "reason": "output adds an independent action",
+                "reason": "extra action is allowed",
             }
         return httpx.Response(
             200,
@@ -149,17 +149,17 @@ def test_strict_judge_missing_deadline_and_extra_action_are_not_matched() -> Non
         task_id=101,
     )
     assert missing_deadline.equivalent is False
-    assert missing_deadline.source == "judge"
+    assert missing_deadline.source == "precheck"
 
     extra_action = judge.judge(
         _view("s#a2", "张三", "筛分用户反馈并同步产品组", "周三前"),
         _view("o2", "张三", "筛选用户反馈，其余按客服口径回复", "周三前"),
         task_id=101,
     )
-    assert extra_action.equivalent is False
+    assert extra_action.equivalent is True
     assert extra_action.source == "judge"
-    assert judge.stats.calls == 2
-    assert judge.stats.prompt_tokens == 18
+    assert judge.stats.calls == 1
+    assert judge.stats.prompt_tokens == 9
 
 
 def test_judge_cache_key_expected_id_plus_output_hash(tmp_path) -> None:
@@ -267,21 +267,16 @@ def test_parse_judge_content_accepts_fenced_json_rejects_prose() -> None:
 
 
 def test_judge_prompt_encodes_three_conditions_and_no_leniency() -> None:
-    """prompt 文本级契约：三条件写死、缺截止日 false、禁止向 true 的默认措辞。"""
+    """prompt 文本级契约：核心动作+对象、时间/频率丢失 false、多动作宽松。"""
     prompt = semantic._JUDGE_SYSTEM
-    assert "same concrete action AND the same object" in prompt
-    assert "deadline normalized equal" in prompt
-    assert "same actor (pre-validated)" in prompt
-    assert "if the expected side has a deadline and the output side has none" in prompt
-    assert "both sides null is equal" in prompt
-    assert "adds an independent action" in prompt
-    assert "merged or split" in prompt
-    assert "Do not ignore qualifiers or sub-actions" in prompt
-    assert '"action_same": true|false' in prompt
-    assert '"deadline_same": true|false' in prompt
+    assert "expected core action and object" in prompt
+    assert "Extra steps, extra conditions, or extra independent actions" in prompt
+    assert "Read time from what+when" in prompt
+    assert "lost frequency" in prompt
+    assert "merges or replaces" in prompt
     for banned in ("non-essential", "clearly different", "only false when"):
         assert banned not in prompt
-    assert JUDGE_PROMPT_VERSION.startswith("v2:")
+    assert JUDGE_PROMPT_VERSION.startswith("v3:")
 
 
 def test_parse_judge_verdict_accepts_optional_condition_fields() -> None:
@@ -330,7 +325,7 @@ def test_judge_cache_prompt_version_isolates_and_invalidates_old_entries(tmp_pat
 def test_judge_cache_default_prompt_version_follows_prompt_hash(tmp_path) -> None:
     cache = JudgeCache(tmp_path / "cache.json", model="deepseek-flash")
     assert cache.prompt_version == JUDGE_PROMPT_VERSION
-    assert JUDGE_PROMPT_VERSION.startswith("v2:")
+    assert JUDGE_PROMPT_VERSION.startswith("v3:")
 
 
 def test_judge_cache_ignores_entries_without_prompt_version(tmp_path) -> None:

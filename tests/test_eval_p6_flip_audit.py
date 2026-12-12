@@ -321,8 +321,7 @@ def test_load_system_prompt_old_from_git_and_new_from_tree() -> None:
     assert old.system and new.system
     assert old.system != new.system
     assert "concrete action and deadline" in old.system
-    assert "same concrete action AND the same object" in new.system
-    assert "deadline normalized equal" in new.system
+    assert "expected core action and object" in new.system
     assert "non-essential" not in new.system
     assert old.sha256 != new.sha256
 

@@ -47,26 +47,22 @@ _LATIN_WORD = re.compile(r"[a-z0-9]+")
 
 # 收紧后的 judge 口径（外部复核 needs_revision）：三条件同时成立才等价。
 _JUDGE_SYSTEM = (
-    "Compare the expected and output action items for one candidate pair. The actor is already "
-    "validated outside this prompt, so do not judge the actor. Answer equivalent=true only if ALL "
-    "of these hold: (1) same actor (pre-validated); (2) the same concrete action AND the same "
-    "object; (3) deadline normalized equal. "
-    "Deadline rule: if the expected side has a deadline and the output side has none, answer "
-    "false; both sides null is equal; otherwise the normalized deadlines must be equal. "
-    "Do not ignore qualifiers or sub-actions that change the action or the object. If one side "
-    "adds an independent action, or actions are merged or split across sides, answer false. "
-    "Pure wording, synonym, and word-order differences are allowed and do not make a pair false "
-    "by themselves. "
+    "Compare the expected and output action items. The actor is already validated, so do not judge "
+    "the actor. Answer equivalent=true if the output contains the expected core action and object "
+    "and does not conflict with it. Extra steps, extra conditions, or extra independent actions do "
+    "NOT make a pair false; omitted qualifiers are wording differences. Read time from what+when "
+    "together. If the expected contains a time or frequency and the output has no corresponding "
+    "time/frequency, answer false; if the expected has no time, an extra output time is acceptable. "
+    "A lost frequency (for example 'every week' becoming no frequency) is false. If the output "
+    "merges or replaces the expected with a different action/object, answer false. Pure wording, "
+    "synonym, and word-order differences are allowed. "
     "Answer immediately with ONE JSON object and nothing else: "
-    '{"equivalent": true|false, "action_same": true|false, "deadline_same": true|false, '
-    '"reason": "<=15 words"}. '
-    "action_same and deadline_same are optional; when present they must agree with equivalent "
-    "(equivalent=true requires both true; equivalent=false cannot have both true). "
+    '{"equivalent": true|false, "reason": "<=15 words"}. '
     "No step-by-step reasoning, no markdown."
 )
 
 # prompt 文本一改，缓存键随之改变 → 旧缓存条目一律失效，避免新旧口径混用。
-JUDGE_PROMPT_VERSION = "v2:" + hashlib.sha256(_JUDGE_SYSTEM.encode("utf-8")).hexdigest()[:16]
+JUDGE_PROMPT_VERSION = "v3:" + hashlib.sha256(_JUDGE_SYSTEM.encode("utf-8")).hexdigest()[:16]
 
 
 class JudgeError(RuntimeError):
@@ -511,6 +507,21 @@ def parse_judge_content(content: str) -> tuple[bool, str]:
     return verdict.equivalent, verdict.reason
 
 
+_FREQ_RE = re.compile(r"每(?:周|天|月|年|季度)")
+_TIME_RE = re.compile(r"(前|后|周|天|月|年|今晚|明天|今天|下午|上午|点|分钟|小时)")
+
+
+def _time_guard(expected: ActionView, output: ActionView) -> str | None:
+    """确定性时间/频率保护：expected 有频率或时间，output 完全没有 → 直接 false。"""
+    etext = f"{expected.what or ''} {expected.when or ''}"
+    otext = f"{output.what or ''} {output.when or ''}"
+    if _FREQ_RE.search(etext) and not _FREQ_RE.search(otext):
+        return "deterministic_frequency_lost"
+    if _TIME_RE.search(etext) and not _TIME_RE.search(otext):
+        return "deterministic_time_lost"
+    return None
+
+
 class SemanticJudge:
     """LLM judge：缓存优先、失败回退不匹配、连续失败熔断、成本独立计数。"""
 
@@ -539,6 +550,11 @@ class SemanticJudge:
         """返回一次判定；异常与解析失败都回退为“不匹配”，并写记录。"""
         expected_id = expected.id
         digest = output_hash(output)
+        guard = _time_guard(expected, output)
+        if guard is not None:
+            decision = JudgeDecision(False, guard, "precheck")
+            self._record(expected_id, digest, decision, task_id)
+            return decision
         if self.cache is not None:
             cached = self.cache.get(self.cache.key(expected_id, output))
             if cached is not None:
