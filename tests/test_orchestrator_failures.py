@@ -201,7 +201,8 @@ def test_unsourced_action_item_is_dropped_and_never_stored(
         )
 
     assert result.status == "succeeded"
-    assert len(result.artifact["action_items"]) == 2
+    # 确定性复用：当前 2 条 todo + 跨材料最多 1 条（task 7 的未完成项）
+    assert len(result.artifact["action_items"]) == 3
     assert all(
         item["source_turn"] is not None or item["source_task_id"] is not None
         for item in result.artifact["action_items"]

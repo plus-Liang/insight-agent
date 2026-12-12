@@ -217,7 +217,8 @@ def test_list_siblings_tool_filters_cross_scene_when_scene_given() -> None:
     assert [item["task_id"] for item in result] == ["1"]
 
 
-def test_extract_actions_tool_brings_prior_pending_todo_with_source_task_id() -> None:
+def test_extract_actions_tool_reuses_current_todo_and_appends_one_related() -> None:
+    """P6 起确定性复用：当前 todo 原样输出，跨材料最多追加 1 条（source=1）。"""
     fake = TwoTaskFakeA()
     material = GetMaterialTool(fake).run("2", "2")
     siblings = ListSiblingsTool(fake).run("2", "2")
@@ -225,11 +226,16 @@ def test_extract_actions_tool_brings_prior_pending_todo_with_source_task_id() ->
 
     assert result.llm_calls == 1
     assert result.tokens == 80
-    carried = [item for item in result.artifact["action_items"] if item["source_task_id"] == "1"]
-    assert {item["what"] for item in carried} == {"补发上周纪要", "确认预算"}
-    carried_todo = next(item for item in carried if item["what"] == "补发上周纪要")
-    assert (carried_todo["who"], carried_todo["when"]) == ("李四", "周一")
-    assert all(item["what"] != "已完成的历史事项" for item in result.artifact["action_items"])
+    items = result.artifact["action_items"]
+    assert [item["what"] for item in items] == ["准备周报", "补发上周纪要"]
+    # 当前材料的 todo：source=2，who/when 原样，confidence=1.0
+    assert (items[0]["who"], items[0]["when"], items[0]["source_task_id"]) == ("张三", "周五", "2")
+    assert items[0]["source_turn"] is None and items[0]["confidence"] == 1.0
+    # 跨材料只追加 1 条（未完成里的第一条），who/when/source 原样
+    carried = [item for item in items if item["source_task_id"] == "1"]
+    assert {item["what"] for item in carried} == {"补发上周纪要"}
+    assert (carried[0]["who"], carried[0]["when"], carried[0]["source_turn"]) == ("李四", "周一", None)
+    assert all(item["what"] != "已完成的历史事项" for item in items)
     assert result.context["related"][0]["todos"][0]["source_task_id"] == "1"
     sent = fake.chat_requests[0]["messages"][1]["content"]
     assert "CROSS_TRANSCRIPT_MARKER" not in sent

@@ -52,13 +52,16 @@ def test_success_state_machine_and_four_steps(store: Store) -> None:
     assert store.get_meta(session["id"], "total_tokens") == "321"
 
 
-def test_artifact_contract_and_zero_fabrication_fields(store: Store) -> None:
+def test_artifact_contract_and_deterministic_reuse_fields(store: Store) -> None:
+    """P6：action_items 来自 A 的 todos（原样）+ 最多 1 条跨材料；LLM 只保 summary/notes。"""
     result = Orchestrator(store, FakeAClient()).run(user_id="2", task_id="9", goal="action_items")
     artifact = result.artifact
 
     assert set(artifact) == {"summary", "action_items", "notes"}
-    assert len(artifact["action_items"]) == 2
-    for item in artifact["action_items"]:
+    items = artifact["action_items"]
+    assert [item["what"] for item in items] == ["提交预算初稿", "整理客户反馈清单", "补发上次纪要"]
+    assert [item["source_task_id"] for item in items] == ["9", "9", "7"]
+    for item in items:
         assert set(item) == {
             "id",
             "who",
@@ -68,12 +71,16 @@ def test_artifact_contract_and_zero_fabrication_fields(store: Store) -> None:
             "source_task_id",
             "confidence",
         }
-        assert item["source_turn"] is not None or item["source_task_id"] is not None
-    first, second = artifact["action_items"]
-    assert first["who"] == "张三" and first["when"] == "周五" and first["source_turn"] == 3
-    assert first["confidence"] == 0.92
+        assert item["source_turn"] is None  # 确定性复用不带 turn
+        assert item["source_task_id"] is not None
+        assert item["confidence"] == 1.0
+    first, second, carried = items
+    assert first["who"] == "张三" and first["when"] == "周五"
     assert second["who"] is None and second["when"] is None
-    assert second["source_task_id"] == "7"
+    assert carried["source_task_id"] == "7"
+    # LLM 的 summary/notes 保留，其 action_items 不再采用
+    assert artifact["summary"] == "本周周会梳理出预算与客户反馈两条行动项。"
+    assert artifact["notes"] == ["仅依据结构化摘要与待办"]
     assert "extra_field" not in first
     assert "model_comment" not in artifact
 

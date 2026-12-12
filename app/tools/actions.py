@@ -1,4 +1,9 @@
-"""``extract_actions`` 工具：上下文裁剪 → A 内部 LLM 代理 → schema/零编造校验。"""
+"""``extract_actions`` 工具：上下文裁剪 → A 内部 LLM 代理 → schema/零编造校验。
+
+P6 起 action_items 不再以 LLM 输出为准：A 已把 todos 清洗成 ``who/when/action``，
+当前材料有未完成 todo 时由 :mod:`app.tools.deterministic_actions` **确定性复用**
+（原样、可溯源、上限 5、跨材料最多追加 1 条），LLM 只保留 summary/notes 等字段。
+"""
 
 from __future__ import annotations
 
@@ -8,6 +13,7 @@ from typing import Any
 from app.orchestrator.context import build_context
 from app.orchestrator.prompts import build_messages, is_supported_goal
 from app.schema import SchemaError, parse_artifact
+from app.tools.deterministic_actions import build_deterministic_action_items
 from app.tools.errors import ToolInputError
 
 
@@ -78,8 +84,16 @@ class ExtractActionsTool:
             raise ExtractActionsSchemaError(
                 str(exc), tokens=response.total_tokens, raw_output=response.content
             ) from None
+
+        # 确定性复用优先：A 的 todos 原样变成 action_items；当前材料无可用未完成
+        # todo 时返回 None，保留 LLM 兜底产物。summary/notes 始终沿用 LLM。
+        artifact_dict = artifact.model_dump()
+        deterministic_items = build_deterministic_action_items(material, siblings)
+        if deterministic_items is not None:
+            artifact_dict["action_items"] = deterministic_items
+
         return ExtractActionsResult(
-            artifact=artifact.model_dump(),
+            artifact=artifact_dict,
             tokens=max(0, int(response.total_tokens)),
             llm_calls=1,
             dropped=dropped,

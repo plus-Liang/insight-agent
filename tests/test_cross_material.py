@@ -23,15 +23,19 @@ def test_second_task_carries_prior_unfinished_todo_with_source_task_id(tmp_path)
     assert first.session_id != second.session_id
     assert fake.chat_calls == 2
 
-    # 第一次自己的未完成 todo：带 source_turn
+    # 第一次自己的未完成 todo：确定性复用，source=1、source_turn=null、confidence=1.0
     first_whats = {item["what"] for item in first.artifact["action_items"]}
-    assert {"补发上周纪要", "确认预算"} <= first_whats
-    assert "已完成的历史事项" not in first_whats
+    assert first_whats == {"补发上周纪要", "确认预算"}
+    assert all(item["source_task_id"] == "1" for item in first.artifact["action_items"])
+    assert all(item["source_turn"] is None for item in first.artifact["action_items"])
 
-    # 第二次带入第一次未完成 todo：A 形状 owner/deadline → who/when；who/what 与原文一致，且带 source_task_id=1
+    # 第二次：当前 todo 原样 + 跨材料最多追加 1 条（source_task_id=1）
+    second_whats = [item["what"] for item in second.artifact["action_items"]]
+    assert second_whats == ["准备周报", "补发上周纪要"]
+    assert [item["source_task_id"] for item in second.artifact["action_items"]] == ["2", "1"]
     carried = [item for item in second.artifact["action_items"] if item["source_task_id"] == "1"]
-    assert {item["what"] for item in carried} == {"补发上周纪要", "确认预算"}
-    carried_todo = next(item for item in carried if item["what"] == "补发上周纪要")
+    assert {item["what"] for item in carried} == {"补发上周纪要"}
+    carried_todo = carried[0]
     assert (carried_todo["who"], carried_todo["when"]) == ("李四", "周一")
     assert carried_todo["source_turn"] is None
     assert all(item["source_turn"] is not None or item["source_task_id"] is not None
