@@ -380,7 +380,10 @@ class JudgeCache:
 
 _JUDGE_SYSTEM = (
     "Compare the expected and output action items. The actor is already validated; decide whether "
-    "the concrete action and deadline are compatible, ignoring wording/synonyms/reordering. "
+    "they describe the SAME core action with a compatible deadline. Ignore wording, synonyms, "
+    "reordering, extra context, and non-essential detail omitted by either side. Deadlines that "
+    "refer to the same day/week/period in different words are compatible. Only answer false when "
+    "the concrete action is materially different or the deadline is clearly different. "
     "Answer immediately with ONE JSON object and nothing else: "
     '{"equivalent": true|false, "reason": "<=15 words"}. '
     "No step-by-step reasoning, no markdown."

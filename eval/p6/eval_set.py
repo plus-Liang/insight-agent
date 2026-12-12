@@ -73,6 +73,11 @@ class EvalSet:
     reviewed: bool
     samples: list[EvalSample]
 
+    @property
+    def all_task_ids(self) -> set[int]:
+        """评测集内全部真实任务 id（同用户/同场景集合），用于零编造来源校验。"""
+        return {m.task_id for s in self.samples for m in s.materials}
+
 
 def load_eval_set(path: str | Path) -> EvalSet:
     target = Path(path)

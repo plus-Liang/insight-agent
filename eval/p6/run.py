@@ -135,7 +135,7 @@ def run_eval(
         if judge_impl is None:
             judge_impl, bridge_name = _build_judge(config)
         outcomes = [
-            _run_one(sample, config, runner, judge_impl, source) for sample in samples
+            _run_one(sample, config, runner, judge_impl, source, eval_set.all_task_ids) for sample in samples
         ]
     finally:
         if judge_impl is not None:
@@ -202,6 +202,7 @@ def _run_one(
     b_runner: Callable[[int, str], b_cli.BResult],
     judge: JudgeLike,
     cost_source: cost_mod.CostSource,
+    all_task_ids: set[int],
 ) -> metrics.SampleOutcome:
     task_id = sample.current_task_id
     started_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -237,7 +238,7 @@ def _run_one(
     )
 
     pair_map = {left: right for left, right in outcome.match.pairs}
-    _source_checks(sample, outputs, outcome)
+    _source_checks(sample, outputs, outcome, all_task_ids)
     _completeness_checks(sample, outputs, pair_map, outcome)
     _cross_checks(sample, outputs, pair_map, outcome)
     outcome.ok = True
@@ -273,9 +274,12 @@ def _parse_outputs(sample: EvalSample, artifact: dict[str, Any]) -> list[ActionV
 
 
 def _source_checks(
-    sample: EvalSample, outputs: Sequence[ActionView], outcome: metrics.SampleOutcome
+    sample: EvalSample,
+    outputs: Sequence[ActionView],
+    outcome: metrics.SampleOutcome,
+    all_task_ids: set[int],
 ) -> None:
-    valid_ids = sample.valid_source_ids
+    valid_ids = set(sample.valid_source_ids) | set(all_task_ids)
     for output in outputs:
         resolved = resolve_source_task_id(output.source_task_id, sample)
         outcome.source_total += 1
