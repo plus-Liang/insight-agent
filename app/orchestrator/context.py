@@ -4,7 +4,9 @@ A 的 internal result 端点本身不返回 transcript，但 B 仍按**字段白
 即使上游以后多回一个正文字段，这里也只读白名单键。跨材料只带入同标签近 5 条的
 ``task_id/summary/todos``（P5-C5 的正式工具也复用这一口径）。
 
-硬约束：本模块不读、不拼、不记录任何全文；snippets 每段截断到 500 字符、最多 3 段。
+硬约束：本模块不读、不拼、不记录任何全文；snippets 每段截断到 500 字符、最多 3 段，
+只保留 ``text``/``speaker``/``line`` 三个键（speaker ≤32 字、line 正整数），
+其余键（transcript/raw_text/start/end…）一概丢弃。
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ from typing import Any
 MAX_SIBLINGS = 5
 MAX_SNIPPETS = 3
 SNIPPET_CHARS = 500
+MAX_SPEAKER_CHARS = 32
 MAX_KEYPOINTS = 10
 MAX_TODOS = 20
 SUMMARY_CHARS = 2000
@@ -74,17 +77,49 @@ def _pending_todos(value: Any) -> list[dict[str, Any]]:
     return [todo for todo in _todos(value) if todo.get("done") is not True]
 
 
-def _snippets(result: dict[str, Any]) -> list[str]:
+def _positive_line(value: Any) -> int | None:
+    """``line`` 只保留正整数；其余（负数/零/布尔/浮点/非数字串）视为无证据。"""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value > 0 else None
+    if isinstance(value, str) and value.strip().isdigit():
+        number = int(value.strip())
+        return number if number > 0 else None
+    return None
+
+
+def _snippet(item: Any) -> str | dict[str, Any] | None:
+    """单段片段透传：保留 ``{text,speaker,line}`` 证据，无证据时退化为字符串。
+
+    只重建这三个键（不复制 item 里的其它键），因此 raw A 的 dict 片段也不会把
+    transcript/start/end 带进上下文。
+    """
+    if isinstance(item, dict):
+        text = _text(item.get("text"))
+        if text is None:
+            return None
+        speaker = _text(item.get("speaker"))
+        speaker = speaker[:MAX_SPEAKER_CHARS] if speaker is not None else None
+        line = _positive_line(item.get("line"))
+        if speaker is None and line is None:
+            return text[:SNIPPET_CHARS]
+        return {"text": text[:SNIPPET_CHARS], "speaker": speaker, "line": line}
+    text = _text(item)
+    return text[:SNIPPET_CHARS] if text is not None else None
+
+
+def _snippets(result: dict[str, Any]) -> list[str | dict[str, Any]]:
     raw = result.get("snippets")
     if not isinstance(raw, list):
         raw = result.get("hits")
     if not isinstance(raw, list):
         return []
-    snippets: list[str] = []
+    snippets: list[str | dict[str, Any]] = []
     for item in raw:
-        text = _text(item.get("text")) if isinstance(item, dict) else _text(item)
-        if text:
-            snippets.append(text[:SNIPPET_CHARS])
+        snippet = _snippet(item)
+        if snippet is not None:
+            snippets.append(snippet)
         if len(snippets) >= MAX_SNIPPETS:
             break
     return snippets

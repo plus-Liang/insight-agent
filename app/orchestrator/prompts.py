@@ -60,6 +60,10 @@ Rules:
 - Every action item MUST carry source_turn or source_task_id. Items without either are
   discarded by the validator.
 - who and when must be null when the material does not state them. Never guess.
+- Snippets: "snippets[].speaker" and "snippets[].line" are evidence positions in the
+  source material, not timestamps. An action item may cite the source segment it came
+  from (the source_turn/source_task_id contract is unchanged), but never turn a line
+  number into a time and never invent a "when".
 - confidence is a number between 0 and 1.
 - Output JSON only; no markdown fences, no commentary.
 """.strip()
