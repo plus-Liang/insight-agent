@@ -140,6 +140,48 @@ class PairRun:
     new: Judgment
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    new_votes: tuple[Judgment, ...] = ()
+
+
+def aggregate_new_votes(votes: Sequence[Judgment]) -> Judgment:
+    """把 new judge 的 N 次重复判定聚合成一个多数结果。
+
+    规则（写死、可复现）：成功次数里 true 多于 false → true；否则 false（平票按 false，
+    保守）；全部失败 → error。波动（既有 true 又有 false）由调用方另行统计。
+    """
+    if not votes:
+        return Judgment("error", None, "", "no_votes")
+    successes = [vote for vote in votes if vote.equivalent is not None]
+    if not successes:
+        return Judgment("error", None, "", votes[0].error)
+    true_votes = sum(1 for vote in successes if vote.equivalent is True)
+    false_votes = len(successes) - true_votes
+    majority = true_votes > false_votes
+    reason = next(
+        (vote.reason for vote in successes if vote.equivalent is majority and vote.reason),
+        "",
+    )
+    if len(votes) > 1:
+        error_votes = len(votes) - len(successes)
+        reason = (
+            f"repeat {len(votes)}x ({true_votes}T/{false_votes}F/{error_votes}err): {reason}"
+        ).strip()
+    return Judgment("judge", majority, reason, "")
+
+
+def vote_summary(votes: Sequence[Judgment]) -> dict[str, Any]:
+    """每对 new 侧重复判定的分布（顺序即重跑次数）。"""
+    true_votes = sum(1 for vote in votes if vote.equivalent is True)
+    false_votes = sum(1 for vote in votes if vote.equivalent is False)
+    error_votes = len(votes) - true_votes - false_votes
+    return {
+        "total": len(votes),
+        "true": true_votes,
+        "false": false_votes,
+        "error": error_votes,
+        "volatile": true_votes > 0 and false_votes > 0,
+        "majority": (true_votes > false_votes) if true_votes + false_votes else None,
+    }
 
 
 @dataclass
@@ -195,6 +237,7 @@ class AuditBundle:
     generated_at: str
     limit: int | None = None
     command: str = ""
+    repeat: int = 1
 
 
 # --------------------------------------------------------------------------- #
@@ -482,9 +525,12 @@ def run_audit(
     new_prompt: PromptSource,
     concurrency: int = 4,
     max_consecutive_failures: int = 10,
+    repeat: int = 1,
     progress: Callable[[int, int, PairRun], None] | None = None,
 ) -> tuple[list[PairRun], float]:
-    """并发跑 old/new 判定；返回与 ``pairs`` 同序的结果与耗时。"""
+    """并发跑判定；old 每对 1 次，new 每对 ``repeat`` 次（默认 1），返回与 ``pairs`` 同序。"""
+    if repeat < 1:
+        raise AuditConfigError("--repeat 必须 >= 1")
     if not pairs:
         return [], 0.0
     started = time.perf_counter()
@@ -495,15 +541,24 @@ def run_audit(
         old, old_prompt_tokens, old_completion_tokens = judge_old.judge(
             old_prompt, pair.expected, pair.output, task_id=pair.task_id
         )
-        new, new_prompt_tokens, new_completion_tokens = judge_new.judge(
-            new_prompt, pair.expected, pair.output, task_id=pair.task_id
-        )
+        votes: list[Judgment] = []
+        prompt_tokens = old_prompt_tokens
+        completion_tokens = old_completion_tokens
+        for _ in range(repeat):
+            vote, vote_prompt_tokens, vote_completion_tokens = judge_new.judge(
+                new_prompt, pair.expected, pair.output, task_id=pair.task_id
+            )
+            votes.append(vote)
+            prompt_tokens += vote_prompt_tokens
+            completion_tokens += vote_completion_tokens
+        new = votes[0] if repeat == 1 else aggregate_new_votes(votes)
         return index, PairRun(
             pair=pair,
             old=old,
             new=new,
-            prompt_tokens=old_prompt_tokens + new_prompt_tokens,
-            completion_tokens=old_completion_tokens + new_completion_tokens,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            new_votes=tuple(votes),
         )
 
     consecutive_failures = 0
@@ -617,9 +672,21 @@ def summarize(bundle: AuditBundle) -> dict[str, Any]:
         run for run in bundle.runs if run.old.source == "error" or run.new.source == "error"
     ]
     old_calls = sum(1 for run in bundle.runs if run.old.source == "judge")
-    new_calls = sum(1 for run in bundle.runs if run.new.source == "judge")
+    new_calls = sum(
+        1
+        for run in bundle.runs
+        for vote in (run.new_votes or (run.new,))
+        if vote.source == "judge"
+    )
     old_failures = sum(1 for run in bundle.runs if run.old.source == "error")
-    new_failures = sum(1 for run in bundle.runs if run.new.source == "error")
+    new_failures = sum(
+        1
+        for run in bundle.runs
+        for vote in (run.new_votes or (run.new,))
+        if vote.source == "error"
+    )
+    vote_rows = [vote_summary(run.new_votes or (run.new,)) for run in bundle.runs]
+    volatile_pairs = sum(1 for votes in vote_rows if votes["volatile"])
     prompt_tokens = sum(run.prompt_tokens for run in bundle.runs)
     completion_tokens = sum(run.completion_tokens for run in bundle.runs)
     rows, old_tally, new_tally = sample_rows(bundle)
@@ -637,6 +704,16 @@ def summarize(bundle: AuditBundle) -> dict[str, Any]:
         "failures": failures,
         "calls": {"old": old_calls, "new": new_calls, "total": old_calls + new_calls},
         "failures_count": {"old": old_failures, "new": new_failures, "total": old_failures + new_failures},
+        "repeat": bundle.repeat,
+        "repeat_stats": {
+            "repeat": bundle.repeat,
+            "volatile_pairs": volatile_pairs,
+            "stable_pairs": len(vote_rows) - volatile_pairs,
+            "true_votes": sum(votes["true"] for votes in vote_rows),
+            "false_votes": sum(votes["false"] for votes in vote_rows),
+            "error_votes": sum(votes["error"] for votes in vote_rows),
+        },
+        "vote_rows": vote_rows,
         "tokens": {
             "prompt": prompt_tokens,
             "completion": completion_tokens,
@@ -693,6 +770,9 @@ def bundle_to_json(bundle: AuditBundle, *, summary: dict[str, Any]) -> dict[str,
                 },
                 "old": _judgment_dict(run.old),
                 "new": _judgment_dict(run.new),
+                "new_votes": [
+                    _judgment_dict(vote) for vote in (run.new_votes or (run.new,))
+                ],
             }
         )
     failures = [
@@ -743,6 +823,8 @@ def bundle_to_json(bundle: AuditBundle, *, summary: dict[str, Any]) -> dict[str,
             "calls": summary["calls"],
             "failures": summary["failures_count"],
             "tokens": summary["tokens"],
+            "repeat": summary["repeat"],
+            "repeat_stats": summary["repeat_stats"],
         },
         "candidate_pairs": summary["pairs"],
         "limit": bundle.limit,
@@ -751,6 +833,7 @@ def bundle_to_json(bundle: AuditBundle, *, summary: dict[str, Any]) -> dict[str,
             "matrix": summary["matrix"],
             "total": len(bundle.runs),
             "incomparable": summary["flip_counts"]["incomparable"],
+            "repeat": summary["repeat_stats"],
         },
         "metrics": {
             "old": summary["old_tally"].as_dict(),
@@ -821,6 +904,9 @@ def render_report(bundle: AuditBundle, *, summary: dict[str, Any] | None = None)
     lines.append(f"| judge 模型 | `{_cell(bundle.model)}`（A internal chat） |")
     lines.append(
         f"| temperature / max_tokens | {bundle.temperature} / {bundle.max_tokens} |"
+    )
+    lines.append(
+        f"| new judge 重复 | 每对 {bundle.repeat} 次（old 每对仍 1 次，逻辑不变） |"
     )
     lines.append(
         f"| old prompt | `{_cell(bundle.old_prompt.origin)} :: _JUDGE_SYSTEM`（SHA-256 `{bundle.old_prompt.sha256}`） |"
@@ -918,6 +1004,28 @@ def render_report(bundle: AuditBundle, *, summary: dict[str, Any] | None = None)
         )
     )
     lines.append("")
+    lines.append("### 3.3 new judge 重复判定（`--repeat`）")
+    lines.append("")
+    repeat_stats = s["repeat_stats"]
+    if bundle.repeat <= 1:
+        lines.append(
+            f"本轮 `--repeat {bundle.repeat}`：new 侧每对只判 1 次，未做重复采样，"
+            "因此**判定波动未测**（temperature=0 仍可能有 provider 端非确定性）。"
+        )
+    else:
+        lines.append("| 项 | 值 |")
+        lines.append("|---|---|")
+        lines.append(f"| 每对重复次数 | {repeat_stats['repeat']} |")
+        lines.append(f"| true / false / error 票数 | {repeat_stats['true_votes']} / "
+                     f"{repeat_stats['false_votes']} / {repeat_stats['error_votes']} |")
+        lines.append(f"| 波动对（true/false 不一致） | {repeat_stats['volatile_pairs']} |")
+        lines.append(f"| 稳定对 | {repeat_stats['stable_pairs']} |")
+        lines.append("")
+        lines.append(
+            "口径：new 侧多数结果 = true 票多于 false 票，否则 false（平票按 false，保守）；"
+            "old 侧仍只判 1 次，不参与重复统计；TP/FP/FN 用 new 的多数结果重建。"
+        )
+    lines.append("")
     lines.append("## 4. 翻转对明细")
     lines.append("")
     if flip_counts["total"] == 0:
@@ -958,6 +1066,14 @@ def render_report(bundle: AuditBundle, *, summary: dict[str, Any] | None = None)
                 f"- new：equivalent={str(run.new.equivalent).lower()}；"
                 f"reason=`{_clip(run.new.reason, 200)}`"
             )
+            if bundle.repeat > 1:
+                votes = run.new_votes or (run.new,)
+                counts = vote_summary(votes)
+                lines.append(
+                    f"- new 重复（{counts['total']} 次）：true×{counts['true']} / false×{counts['false']} / "
+                    f"error×{counts['error']}；多数={str(counts['majority']).lower()}；"
+                    f"波动={'是' if counts['volatile'] else '否'}"
+                )
             lines.append("")
     lines.append("## 5. 非翻转对汇总")
     lines.append("")
@@ -1021,8 +1137,13 @@ def render_report(bundle: AuditBundle, *, summary: dict[str, Any] | None = None)
         "以本次同批候选对受控重判为准。"
     )
     lines.append(
-        "- judge 单轮 temperature=0 仍可能有 provider 端非确定性；未做重复采样，"
-        "因此个别对可能与历史 run 判定不同。"
+        "- judge 单轮 temperature=0 仍可能有 provider 端非确定性；"
+        + (
+            f"new 侧已重复 {bundle.repeat} 次并按多数结果统计（波动 {s['repeat_stats']['volatile_pairs']} 对），"
+            "但仍是抽样估计；old 侧只判 1 次。"
+            if bundle.repeat > 1
+            else "本轮未做重复采样，因此个别对可能与历史 run 判定不同。"
+        )
     )
     lines.append(
         "- 候选面只覆盖 who 相等且 bigram/词重叠 top3 的对；top3 之外不做 judge，"
@@ -1062,6 +1183,7 @@ def render_report(bundle: AuditBundle, *, summary: dict[str, Any] | None = None)
         "--old-prompt-ref git:9077326:eval/p6/semantic.py "
         "--new-prompt-file eval/p6/semantic.py"
         + (f" --limit {bundle.limit}" if bundle.limit else "")
+        + (f" --repeat {bundle.repeat}" if bundle.repeat > 1 else "")
     )
     lines.append("```")
     lines.append("")
@@ -1112,6 +1234,7 @@ class AuditConfig:
     user_id: int
     dry_run: bool
     max_consecutive_failures: int
+    repeat: int = 1
     token: str = field(default="", repr=False)
 
 
@@ -1173,6 +1296,12 @@ def build_config(argv: Sequence[str] | None = None) -> AuditConfig:
     parser.add_argument("--judge-bridge", choices=("auto", "docker", "direct"), default="auto")
     parser.add_argument("--user", default=os.environ.get("EVAL_A_USER_ID", "1"))
     parser.add_argument("--max-consecutive-failures", type=int, default=10)
+    parser.add_argument(
+        "--repeat",
+        type=int,
+        default=1,
+        help="new judge 每对重复次数（默认 1）；old judge 仍只判 1 次",
+    )
     parser.add_argument("--dry-run", action="store_true", help="只打印候选对规模，不调 LLM")
     parser.add_argument("--token", default="", help="一般不用；优先 AGENT_INTERNAL_TOKEN 或 --a-env-file")
     args = parser.parse_args(argv)
@@ -1185,6 +1314,8 @@ def build_config(argv: Sequence[str] | None = None) -> AuditConfig:
         raise AuditConfigError("--max-tokens 必须 >= 1")
     if not 0.0 <= args.temperature <= 2.0:
         raise AuditConfigError("--temperature 必须在 0..2")
+    if args.repeat < 1:
+        raise AuditConfigError("--repeat 必须 >= 1")
 
     env_file = _read_env_file(Path(args.a_env_file) if args.a_env_file else None)
     token = (
@@ -1219,6 +1350,7 @@ def build_config(argv: Sequence[str] | None = None) -> AuditConfig:
         user_id=int(args.user),
         dry_run=args.dry_run,
         max_consecutive_failures=args.max_consecutive_failures,
+        repeat=args.repeat,
         token=token,
     )
 
@@ -1285,7 +1417,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     {
                         "samples": len(samples),
                         "candidate_pairs": len(pairs),
-                        "judge_calls": len(pairs) * 2,
+                        "judge_calls": len(pairs) * (1 + config.repeat),
+                        "repeat": config.repeat,
                         "old_prompt_origin": old_prompt.origin,
                         "new_prompt_origin": new_prompt.origin,
                     },
@@ -1314,6 +1447,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 new_prompt=new_prompt,
                 concurrency=config.concurrency,
                 max_consecutive_failures=config.max_consecutive_failures,
+                repeat=config.repeat,
                 progress=_progress,
             )
         finally:
@@ -1341,6 +1475,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             generated_at=datetime.now().astimezone().isoformat(timespec="seconds"),
             limit=config.limit,
             command=" ".join(sys.argv[1:]),
+            repeat=config.repeat,
         )
         summary = summarize(bundle)
         report = render_report(bundle, summary=summary)

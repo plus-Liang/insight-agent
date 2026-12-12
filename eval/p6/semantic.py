@@ -6,9 +6,15 @@
 - 未命中的期望项取候选短名单（char bigram + 词重叠 top 3），逐条调 A 的
   ``POST /api/v1/internal/agent/chat`` 做 LLM judge；judge 只判定 ``what``/``when``
   语义等价（``who`` 已由前置条件锁死）。
-- judge 严格 JSON：``{"equivalent": true|false, "reason": "..."}``；``max_tokens=1024``、
-  ``temperature=0``；解析失败 / 调用失败 → 记为“不匹配”并记录，不伪造命中。
-- 缓存键 = ``expected_id + 输出 who/what/when 规范化哈希``；命中缓存不产生调用/成本。
+- judge 严格 JSON：``{"equivalent": bool, "action_same": bool?, "deadline_same": bool?,
+  "reason": "..."}``；``action_same``/``deadline_same`` 可省略，但提供时必须与
+  ``equivalent`` 一致；``max_tokens=1024``、``temperature=0``；解析失败 / 调用失败 →
+  记为“不匹配”并记录，不伪造命中。
+- judge 判定三条件（必须同时成立）：same actor（已由 who 前置校验）、same concrete
+  action AND object、deadline normalized equal；输出缺截止日而 expected 有 → false。
+- 缓存键 = ``prompt_version + expected_id + 输出 who/what/when 规范化哈希``；命中缓存
+  不产生调用/成本。``prompt_version`` 由 system prompt 文本哈希派生，prompt 一改旧条目
+  自动失效（不会与旧口径混用）。
 - judge 调用数、token、成本独立统计，不与 B 的 ``usage_record`` 混算。
 
 本模块不发真实网络请求（除注入的 :class:`InternalChatClient`），测试用
@@ -38,6 +44,29 @@ FLASH_OUTPUT_PRICE_PER_M = 1.2
 
 _CJK_RANGES = ((0x4E00, 0x9FFF), (0x3400, 0x4DBF), (0x3040, 0x30FF), (0xAC00, 0xD7AF))
 _LATIN_WORD = re.compile(r"[a-z0-9]+")
+
+# 收紧后的 judge 口径（外部复核 needs_revision）：三条件同时成立才等价。
+_JUDGE_SYSTEM = (
+    "Compare the expected and output action items for one candidate pair. The actor is already "
+    "validated outside this prompt, so do not judge the actor. Answer equivalent=true only if ALL "
+    "of these hold: (1) same actor (pre-validated); (2) the same concrete action AND the same "
+    "object; (3) deadline normalized equal. "
+    "Deadline rule: if the expected side has a deadline and the output side has none, answer "
+    "false; both sides null is equal; otherwise the normalized deadlines must be equal. "
+    "Do not ignore qualifiers or sub-actions that change the action or the object. If one side "
+    "adds an independent action, or actions are merged or split across sides, answer false. "
+    "Pure wording, synonym, and word-order differences are allowed and do not make a pair false "
+    "by themselves. "
+    "Answer immediately with ONE JSON object and nothing else: "
+    '{"equivalent": true|false, "action_same": true|false, "deadline_same": true|false, '
+    '"reason": "<=15 words"}. '
+    "action_same and deadline_same are optional; when present they must agree with equivalent "
+    "(equivalent=true requires both true; equivalent=false cannot have both true). "
+    "No step-by-step reasoning, no markdown."
+)
+
+# prompt 文本一改，缓存键随之改变 → 旧缓存条目一律失效，避免新旧口径混用。
+JUDGE_PROMPT_VERSION = "v2:" + hashlib.sha256(_JUDGE_SYSTEM.encode("utf-8")).hexdigest()[:16]
 
 
 class JudgeError(RuntimeError):
@@ -314,17 +343,30 @@ def judge_cost(prompt_tokens: int, completion_tokens: int) -> float:
     )
 
 
-def _canonical_cache_key(model: str, expected_id: str, output: ActionView) -> str:
-    material = f"{model}|{expected_id}|{output_hash(output)}"
+def _canonical_cache_key(
+    model: str, prompt_version: str, expected_id: str, output: ActionView
+) -> str:
+    material = f"{model}|{prompt_version}|{expected_id}|{output_hash(output)}"
     return hashlib.sha256(material.encode("utf-8")).hexdigest()
 
 
 class JudgeCache:
-    """judge 结果持久缓存（原子写）；键由 ``expected_id + 输出哈希`` 决定。"""
+    """judge 结果持久缓存（原子写）；键 = ``prompt_version + expected_id + 输出哈希``。
 
-    def __init__(self, path: str | Path | None, *, model: str) -> None:
+    ``prompt_version`` 默认取 :data:`JUDGE_PROMPT_VERSION`（system prompt 文本哈希），
+    因此 prompt 一改，旧缓存条目既不命中也不参与统计（旧条目在加载时被丢弃）。
+    """
+
+    def __init__(
+        self,
+        path: str | Path | None,
+        *,
+        model: str,
+        prompt_version: str | None = None,
+    ) -> None:
         self.path = Path(path) if path else None
         self.model = model
+        self.prompt_version = prompt_version or JUDGE_PROMPT_VERSION
         self._entries: dict[str, dict[str, Any]] = {}
         self._dirty = 0
         if self.path is not None and self.path.is_file():
@@ -337,16 +379,23 @@ class JudgeCache:
                 self._entries = {
                     key: value
                     for key, value in entries.items()
-                    if isinstance(key, str) and isinstance(value, dict)
+                    if isinstance(key, str)
+                    and isinstance(value, dict)
                     and value.get("model") == model
+                    and value.get("prompt_version") == self.prompt_version
                 }
 
     def key(self, expected_id: str, output: ActionView) -> str:
-        return _canonical_cache_key(self.model, expected_id, output)
+        return _canonical_cache_key(
+            self.model, self.prompt_version, expected_id, output
+        )
 
     def get(self, key: str) -> JudgeDecision | None:
         entry = self._entries.get(key)
         if not isinstance(entry, dict) or not isinstance(entry.get("equivalent"), bool):
+            return None
+        # 防御：即便键碰巧命中，prompt 版本不同也视为无效（不跨口径复用）。
+        if entry.get("prompt_version") != self.prompt_version:
             return None
         return JudgeDecision(
             equivalent=bool(entry["equivalent"]),
@@ -357,6 +406,7 @@ class JudgeCache:
     def put(self, key: str, *, equivalent: bool, reason: str, expected_id: str) -> None:
         self._entries[key] = {
             "model": self.model,
+            "prompt_version": self.prompt_version,
             "equivalent": equivalent,
             "reason": reason,
             "expected_id": expected_id,
@@ -368,7 +418,12 @@ class JudgeCache:
         if self.path is None or (self._dirty == 0 and not force):
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {"version": 1, "model": self.model, "entries": self._entries}
+        payload = {
+            "version": 2,
+            "model": self.model,
+            "prompt_version": self.prompt_version,
+            "entries": self._entries,
+        }
         with tempfile.NamedTemporaryFile(
             "w", encoding="utf-8", dir=self.path.parent, delete=False, suffix=".tmp"
         ) as handle:
@@ -376,18 +431,6 @@ class JudgeCache:
             temp_name = handle.name
         os.replace(temp_name, self.path)
         self._dirty = 0
-
-
-_JUDGE_SYSTEM = (
-    "Compare the expected and output action items. The actor is already validated; decide whether "
-    "they describe the SAME core action with a compatible deadline. Ignore wording, synonyms, "
-    "reordering, extra context, and non-essential detail omitted by either side. Deadlines that "
-    "refer to the same day/week/period in different words are compatible. Only answer false when "
-    "the concrete action is materially different or the deadline is clearly different. "
-    "Answer immediately with ONE JSON object and nothing else: "
-    '{"equivalent": true|false, "reason": "<=15 words"}. '
-    "No step-by-step reasoning, no markdown."
-)
 
 
 def build_judge_messages(expected: ActionView, output: ActionView) -> list[dict[str, str]]:
@@ -409,14 +452,37 @@ def build_judge_messages(expected: ActionView, output: ActionView) -> list[dict[
     ]
 
 
-def parse_judge_content(content: str) -> tuple[bool, str]:
-    """严格解析 judge 输出；允许模型套 ```json 围栏，但不接受解释性文本。"""
+@dataclass(frozen=True)
+class JudgeVerdict:
+    """judge 结构化判定；``action_same``/``deadline_same`` 允许缺省（旧模型输出）。"""
+
+    equivalent: bool
+    reason: str = ""
+    action_same: bool | None = None
+    deadline_same: bool | None = None
+
+
+def _strip_fence(content: str) -> str:
     text = (content or "").strip()
     if text.startswith("```"):
         text = re.sub(r"^```[A-Za-z0-9_-]*\s*", "", text, count=1)
         text = re.sub(r"\s*```$", "", text, count=1).strip()
+    return text
+
+
+def _optional_bool(payload: dict[str, Any], key: str) -> bool | None:
+    value = payload.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, bool):
+        raise JudgeParseError(f"judge 输出 {key} 不是布尔")
+    return value
+
+
+def parse_judge_verdict(content: str) -> JudgeVerdict:
+    """严格解析 judge 输出（兼容新字段）；条件字段与 ``equivalent`` 必须一致。"""
     try:
-        payload = json.loads(text)
+        payload = json.loads(_strip_fence(content))
     except ValueError:
         raise JudgeParseError("judge 输出不是合法 JSON") from None
     if not isinstance(payload, dict) or not isinstance(payload.get("equivalent"), bool):
@@ -424,7 +490,25 @@ def parse_judge_content(content: str) -> tuple[bool, str]:
     reason = payload.get("reason")
     if reason is not None and not isinstance(reason, str):
         raise JudgeParseError("judge 输出 reason 不是字符串")
-    return bool(payload["equivalent"]), (reason or "").strip()
+    equivalent = bool(payload["equivalent"])
+    action_same = _optional_bool(payload, "action_same")
+    deadline_same = _optional_bool(payload, "deadline_same")
+    if equivalent and (action_same is False or deadline_same is False):
+        raise JudgeParseError("judge 输出 equivalent=true 但条件字段为 false")
+    if not equivalent and action_same is True and deadline_same is True:
+        raise JudgeParseError("judge 输出 equivalent=false 但两个条件字段都为 true")
+    return JudgeVerdict(
+        equivalent=equivalent,
+        reason=(reason or "").strip(),
+        action_same=action_same,
+        deadline_same=deadline_same,
+    )
+
+
+def parse_judge_content(content: str) -> tuple[bool, str]:
+    """严格解析 judge 输出；返回 ``(equivalent, reason)``（旧调用方兼容）。"""
+    verdict = parse_judge_verdict(content)
+    return verdict.equivalent, verdict.reason
 
 
 class SemanticJudge:

@@ -85,6 +85,7 @@ def _bundle(
     runs: list[flip_audit.PairRun],
     *,
     limit: int | None = None,
+    repeat: int = 1,
 ) -> flip_audit.AuditBundle:
     return flip_audit.AuditBundle(
         eval_path=Path("p6-50-eval.json"),
@@ -109,6 +110,7 @@ def _bundle(
         generated_at="2026-12-12T21:00:00+08:00",
         limit=limit,
         command="--dry-run",
+        repeat=repeat,
     )
 
 
@@ -319,8 +321,106 @@ def test_load_system_prompt_old_from_git_and_new_from_tree() -> None:
     assert old.system and new.system
     assert old.system != new.system
     assert "concrete action and deadline" in old.system
-    assert "materially different" in new.system
+    assert "same concrete action AND the same object" in new.system
+    assert "deadline normalized equal" in new.system
+    assert "non-essential" not in new.system
     assert old.sha256 != new.sha256
+
+
+def test_aggregate_new_votes_majority_and_tie() -> None:
+    judgment = flip_audit.Judgment
+    majority = flip_audit.aggregate_new_votes(
+        [
+            judgment("judge", True, "a"),
+            judgment("judge", True, "b"),
+            judgment("judge", False, "c"),
+        ]
+    )
+    assert majority.equivalent is True
+    assert "2T/1F" in majority.reason
+    tie = flip_audit.aggregate_new_votes(
+        [judgment("judge", True, "a"), judgment("judge", False, "b")]
+    )
+    assert tie.equivalent is False  # 平票按 false（保守）
+    assert flip_audit.aggregate_new_votes([judgment("error", None, "", "boom")]).source == "error"
+    mixed = flip_audit.aggregate_new_votes(
+        [judgment("error", None, "", "boom"), judgment("judge", True, "ok")]
+    )
+    assert mixed.equivalent is True
+
+    votes = flip_audit.vote_summary(
+        [
+            judgment("judge", True, "a"),
+            judgment("judge", False, "b"),
+            judgment("error", None, "", "x"),
+        ]
+    )
+    assert votes == {
+        "total": 3,
+        "true": 1,
+        "false": 1,
+        "error": 1,
+        "volatile": True,
+        "majority": False,
+    }
+
+
+def test_repeat_calls_new_multiple_times_and_reports_volatility() -> None:
+    samples = [
+        _sample(
+            "p5-009",
+            expected=[_view("p5-009#a1", "张三", "整理项目排期", "本周五")],
+            outputs=[_view("act-1", "张三", "整理项目排期方案", "本周五")],
+        )
+    ]
+    counter = {"new": 0}
+
+    def decide(messages, _task_id):
+        if "OLD-SYSTEM" in messages[0]["content"]:
+            return _reply(False, "old false")
+        counter["new"] += 1
+        return _reply(counter["new"] != 2, "vote")  # true / false / true
+
+    chat = FakeChat(decide)
+    pairs = flip_audit.plan_pairs(samples)
+    assert len(pairs) == 1
+    runs, _ = flip_audit.run_audit(
+        pairs, **_prompt_judges(chat), concurrency=1, repeat=3
+    )
+    assert len(chat.calls) == 4  # old 1 次 + new 3 次
+    run = runs[0]
+    assert [vote.equivalent for vote in run.new_votes] == [True, False, True]
+    assert run.new.equivalent is True  # 多数 true
+    assert "repeat 3x (2T/1F/0err)" in run.new.reason
+
+    bundle = _bundle(samples, pairs, runs, repeat=3)
+    summary = flip_audit.summarize(bundle)
+    assert summary["repeat"] == 3
+    assert summary["repeat_stats"] == {
+        "repeat": 3,
+        "volatile_pairs": 1,
+        "stable_pairs": 0,
+        "true_votes": 2,
+        "false_votes": 1,
+        "error_votes": 0,
+    }
+    assert summary["calls"] == {"old": 1, "new": 3, "total": 4}
+    assert summary["tokens"]["prompt"] == 5 * 4
+    assert summary["flip_counts"]["old_false_new_true"] == 1
+
+    text = flip_audit.render_report(bundle, summary=summary)
+    assert "### 3.3 new judge 重复判定" in text
+    assert "波动对（true/false 不一致） | 1" in text
+    assert "new 重复（3 次）：true×2 / false×1 / error×0；多数=true；波动=是" in text
+    payload = flip_audit.bundle_to_json(bundle, summary=summary)
+    assert payload["judge"]["repeat"] == 3
+    assert payload["non_flip"]["repeat"]["volatile_pairs"] == 1
+    assert len(payload["flips"][0]["new_votes"]) == 3
+
+
+def test_build_config_rejects_non_positive_repeat() -> None:
+    with pytest.raises(flip_audit.AuditConfigError):
+        flip_audit.build_config(["--repeat", "0"])
 
 
 def test_run_audit_fail_fast_on_consecutive_failures() -> None:
