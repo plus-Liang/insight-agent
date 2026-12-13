@@ -18,7 +18,12 @@ TOKEN = "unit-test-token-0123456789abcdef"
 
 
 def _clear_env(monkeypatch) -> None:
-    for key in ("A_BASE_URL", "AGENT_INTERNAL_TOKEN", "AGENT_DB_PATH"):
+    for key in (
+        "A_BASE_URL",
+        "AGENT_INTERNAL_TOKEN",
+        "AGENT_DB_PATH",
+        "AGENT_RETRIEVAL_ENABLED",
+    ):
         monkeypatch.delenv(key, raising=False)
 
 
@@ -28,6 +33,12 @@ def test_defaults_when_env_missing(monkeypatch) -> None:
     assert settings.a_base_url == "http://app:8080"
     assert settings.agent_internal_token.get_secret_value() == ""
     assert settings.agent_db_path == "./data/agent.db"
+    assert settings.agent_retrieval_enabled is True  # P6-C2 默认开
+
+
+def test_retrieval_can_be_disabled_by_env(monkeypatch) -> None:
+    monkeypatch.setenv("AGENT_RETRIEVAL_ENABLED", "false")
+    assert get_settings().agent_retrieval_enabled is False
 
 
 def test_env_is_read(monkeypatch) -> None:

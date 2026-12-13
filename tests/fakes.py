@@ -1,8 +1,9 @@
 """测试专用 fake A：两条同 scene 任务，用于验证跨材料带入。
 
 不放进生产 ``app/orchestrator/fake_a.py``：它不是 CLI 的 ``--fake-a`` 场景，只是
-C5 单测/集成测试的确定性替身。``get_material`` 故意塞入 transcript，用来证明工具层
-白名单会把它丢掉。
+C5 单测/集成测试的确定性替身。todos 按 **A 的真实形状** ``owner/deadline`` 返回
+（P5-C7 真实 smoke 暴露），用来钉住 B 的 ``who/when`` 兼容映射。
+``get_material`` 故意塞入 transcript，用来证明工具层白名单会把它丢掉。
 """
 
 from __future__ import annotations
@@ -32,9 +33,9 @@ _TASKS: dict[str, dict[str, Any]] = {
             "summary": "第一次周会：确认纪要补发与预算两件事。",
             "keypoints": [{"title": "纪要", "detail": "李四补发"}],
             "todos": [
-                {"action": "补发上周纪要", "who": "李四", "when": "周一", "done": False},
-                {"action": "确认预算", "who": None, "when": None, "done": False},
-                {"action": "已完成的历史事项", "who": "王五", "when": None, "done": True},
+                {"action": "补发上周纪要", "owner": "李四", "deadline": "周一", "done": False},
+                {"action": "确认预算", "owner": None, "deadline": None, "done": False},
+                {"action": "已完成的历史事项", "owner": "王五", "deadline": None, "done": True},
             ],
             "snippets": ["片段一", "片段二"],
             "transcript": TRANSCRIPT,
@@ -54,11 +55,11 @@ _TASKS: dict[str, dict[str, Any]] = {
         "result": {
             "task_id": "2",
             "scene": "meeting",
-            "summary": "第二次周会：准备周报，并接续上次未完成事项。",
+            "summary": "第二次周会：准备周报，并接续上次未完成的补发上周纪要。",
             "keypoints": [{"title": "周报", "detail": "周五前"}],
             "todos": [
-                {"action": "准备周报", "who": "张三", "when": "周五", "done": False},
-                {"action": "已完成的第二次事项", "who": None, "when": None, "done": True},
+                {"action": "准备周报", "owner": "张三", "deadline": "周五", "done": False},
+                {"action": "已完成的第二次事项", "owner": None, "deadline": None, "done": True},
             ],
             "snippets": ["片段三"],
             "transcript": TRANSCRIPT,
@@ -66,6 +67,47 @@ _TASKS: dict[str, dict[str, Any]] = {
         },
     },
 }
+
+
+def first_task_material() -> dict[str, Any]:
+    """把 ``_TASKS["1"]`` 压成 A materials 接口的扁平形状（todos 仍是 owner/deadline）。"""
+    result = _TASKS["1"]["result"]
+    return {
+        "task_id": 1,
+        "scene": "meeting",
+        "summary": result["summary"],
+        "keypoints": copy.deepcopy(result["keypoints"]),
+        "snippets": [{"text": text} for text in result["snippets"]],
+        "todos": copy.deepcopy(result["todos"]),
+    }
+
+
+def second_task_material() -> dict[str, Any]:
+    """当前 task=2 自身的材料；用于检索时验证「排除当前 task」。"""
+    result = _TASKS["2"]["result"]
+    return {
+        "task_id": 2,
+        "scene": "meeting",
+        "summary": result["summary"],
+        "keypoints": copy.deepcopy(result["keypoints"]),
+        "snippets": [{"text": text} for text in result["snippets"]],
+        "todos": copy.deepcopy(result["todos"]),
+    }
+
+
+class FakeMaterialsClient:
+    """``MaterialsClient`` 的 duck type：返回固定材料或抛错，并记录每次调用。"""
+
+    def __init__(self, items: list[dict[str, Any]] | None = None, *, error: Exception | None = None):
+        self.items = list(items or [])
+        self.error = error
+        self.calls: list[dict[str, Any]] = []
+
+    def get_materials(self, scene: str, *, user_id: str | int, limit: int = 10) -> list[dict[str, Any]]:
+        self.calls.append({"scene": scene, "user_id": str(user_id), "limit": limit})
+        if self.error is not None:
+            raise self.error
+        return copy.deepcopy(self.items[:limit])
 
 
 class TwoTaskFakeA:
@@ -106,7 +148,7 @@ class TwoTaskFakeA:
         user_id: str,
         task_id: str,
         messages: list[dict[str, str]],
-        max_tokens: int = 4096,
+        max_tokens: int = 8192,
         temperature: float = 0.2,
     ) -> ChatResult:
         self.chat_calls += 1

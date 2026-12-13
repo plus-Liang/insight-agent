@@ -8,6 +8,9 @@ import httpx
 import pytest
 
 from app.a_client import (
+    CONNECT_TIMEOUT_S,
+    DEFAULT_TIMEOUT_S,
+    MAX_TOKENS,
     AAuthError,
     AClientError,
     ABadResponseError,
@@ -97,10 +100,45 @@ def test_chat_builds_bounded_body_and_parses_usage() -> None:
     assert captured["path"] == "/api/v1/internal/agent/chat"
     body = captured["body"]
     assert body["user_id"] == 2 and body["task_id"] == 9
-    assert body["max_tokens"] == 4096
+    assert body["max_tokens"] == 8192
     assert body["temperature"] == 0.7
     assert result.total_tokens == 15
     assert result.model == "deepseek-flash"
+
+
+def test_default_runtime_budget_is_60s_and_8192_tokens() -> None:
+    """P5-C7 放宽：HTTP 默认 60s（连接 5s）、chat max_tokens 默认/上限 8192。"""
+    assert DEFAULT_TIMEOUT_S == 60.0
+    assert CONNECT_TIMEOUT_S == 5.0
+    assert MAX_TOKENS == 8192
+
+    client = AInternalClient("http://a.internal", TOKEN)
+    try:
+        assert client._client.timeout.read == 60.0
+        assert client._client.timeout.connect == 5.0
+    finally:
+        client.close()
+
+
+@pytest.mark.parametrize(("requested", "expected"), [(8192, 8192), (8193, 8192), (1, 1)])
+def test_chat_max_tokens_boundary(requested: int, expected: int) -> None:
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"content": "ok", "usage": {}})
+
+    client = _client(handler)
+    try:
+        client.chat(
+            user_id="1",
+            task_id="1",
+            messages=[{"role": "user", "content": "x"}],
+            max_tokens=requested,
+        )
+    finally:
+        client.close()
+    assert captured["body"]["max_tokens"] == expected
 
 
 def test_chat_falls_back_to_prompt_plus_completion() -> None:

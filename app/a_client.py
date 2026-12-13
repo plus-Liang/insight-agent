@@ -6,6 +6,9 @@
   其它 4xx/5xx/坏 JSON → ``AClientError/ABadResponseError(code=TOOL_FAILED)``；
 - 异常消息不含 token、响应正文或请求消息（避免把材料带进日志）。
 
+运行时预算（与 runner 一致）：单次 A HTTP 调用默认 60s（连接 5s），
+chat 请求 ``max_tokens`` 默认/上限 8192（配合 A 侧放宽，避免 flash 推理 token 被截断）。
+
 A 侧契约（P5-C1/C2，字段 snake_case）：
 - ``GET /api/v1/internal/agent/tasks/{id}``
 - ``GET /api/v1/internal/agent/tasks/{id}/result``
@@ -21,9 +24,9 @@ from urllib.parse import quote
 
 import httpx
 
-DEFAULT_TIMEOUT_S = 30.0
+DEFAULT_TIMEOUT_S = 60.0
 CONNECT_TIMEOUT_S = 5.0
-MAX_TOKENS = 4096
+MAX_TOKENS = 8192
 MAX_TEMPERATURE = 0.7
 
 

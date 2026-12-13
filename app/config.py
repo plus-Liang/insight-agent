@@ -14,6 +14,8 @@ import httpx
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.a_client import DEFAULT_TIMEOUT_S
+
 DEFAULT_A_BASE_URL = "http://app:8080"
 DEFAULT_DB_PATH = "./data/agent.db"
 
@@ -37,6 +39,8 @@ class Settings(BaseSettings):
     agent_internal_token: SecretStr = SecretStr("")
     # 只存运行元数据的 SQLite 路径（相对 WORKDIR /app 即 /app/data/agent.db）
     agent_db_path: str = DEFAULT_DB_PATH
+    # P6-C2：跨材料 BM25 检索开关（默认开；关掉后回退到 list_siblings）
+    agent_retrieval_enabled: bool = True
 
 
 @lru_cache(maxsize=1)
@@ -81,7 +85,7 @@ def require_a_base_url(settings: Settings | None = None) -> str:
 
 
 def create_internal_client(
-    settings: Settings | None = None, timeout: float = 30.0
+    settings: Settings | None = None, timeout: float = DEFAULT_TIMEOUT_S
 ) -> httpx.Client:
     """构造调用 A internal API 的 httpx 客户端。
 

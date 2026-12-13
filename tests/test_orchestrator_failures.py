@@ -9,7 +9,7 @@ import pytest
 
 from app.orchestrator.fake_a import FakeAClient
 from app.orchestrator.plan import PlanStep, StepOutcome
-from app.orchestrator.runner import Orchestrator
+from app.orchestrator.runner import SESSION_TIMEOUT_S, STEP_TIMEOUT_S, Orchestrator
 from app.orchestrator.store import Store
 
 
@@ -64,11 +64,33 @@ def test_session_timeout_fails_terminal(store: Store) -> None:
     assert store.list_steps(result.session_id)[0]["latency_ms"] == 121_000
 
 
+def test_runtime_budgets_are_60s_step_and_120s_session() -> None:
+    """P5-C7 放宽：单步 60s；整会话仍 120s（不会被单步放宽到超过会话预算）。"""
+    assert STEP_TIMEOUT_S == 60.0
+    assert SESSION_TIMEOUT_S == 120.0
+
+
+def test_step_at_60s_boundary_still_succeeds(store: Store) -> None:
+    clock = FakeClock()
+
+    def boundary_step(ctx) -> StepOutcome:
+        clock.advance(60)
+        ctx.artifact = {"summary": "s", "action_items": [], "notes": []}
+        return StepOutcome()
+
+    result = Orchestrator(store, FakeAClient(), now=clock).run(
+        user_id="2", task_id="9", goal="action_items", plan=[PlanStep(1, "boundary", (), boundary_step)]
+    )
+
+    assert result.status == "succeeded"
+    assert store.list_steps(result.session_id)[0]["latency_ms"] == 60_000
+
+
 def test_step_timeout_is_recorded_on_the_step(store: Store) -> None:
     clock = FakeClock()
 
     def slow_step(ctx) -> StepOutcome:
-        clock.advance(31)
+        clock.advance(61)
         return StepOutcome()
 
     result = Orchestrator(store, FakeAClient(), now=clock).run(
@@ -78,7 +100,7 @@ def test_step_timeout_is_recorded_on_the_step(store: Store) -> None:
     assert (result.status, result.error_code) == ("failed", "TIMEOUT")
     step = store.list_steps(result.session_id)[0]
     assert (step["status"], step["error_code"]) == ("failed", "TIMEOUT")
-    assert step["latency_ms"] == 31_000
+    assert step["latency_ms"] == 61_000
 
 
 def test_schema_invalid_fails_and_never_persists_artifact(store: Store) -> None:
@@ -131,7 +153,7 @@ def test_non_done_task_is_rejected(store: Store) -> None:
 
 
 def test_siblings_failure_fails_session(store: Store) -> None:
-    """C5 收紧后 list_siblings 是必需步：失败即该步 failed + 会话 failed，绝不静默继续。"""
+    """检索不可用时回退 list_siblings；回退失败仍按原语义 failed，绝不静默继续。"""
     result = Orchestrator(store, FakeAClient(scenario="siblings_failed")).run(
         user_id="2", task_id="9", goal="action_items"
     )
@@ -140,19 +162,19 @@ def test_siblings_failure_fails_session(store: Store) -> None:
     assert result.artifact is None
     assert store.get_session(result.session_id)["status"] == "failed"
     steps = {step["tool"]: step for step in store.list_steps(result.session_id)}
-    assert set(steps) == {"get_material", "list_siblings"}  # extract 不再执行
-    assert (steps["list_siblings"]["status"], steps["list_siblings"]["error_code"]) == (
+    assert set(steps) == {"get_material", "search_related"}  # extract 不再执行
+    assert (steps["search_related"]["status"], steps["search_related"]["error_code"]) == (
         "failed",
         "TOOL_FAILED",
     )
-    assert store.get_meta(result.session_id, "list_siblings_status") is None
+    assert store.get_meta(result.session_id, "search_related_status") is None
 
 
 @pytest.mark.parametrize(
     ("scenario", "failed_tool"),
     [
         ("material_timeout", "get_material"),
-        ("siblings_timeout", "list_siblings"),
+        ("siblings_timeout", "search_related"),
         ("chat_timeout", "extract_actions"),
     ],
 )
@@ -179,7 +201,8 @@ def test_unsourced_action_item_is_dropped_and_never_stored(
         )
 
     assert result.status == "succeeded"
-    assert len(result.artifact["action_items"]) == 2
+    # 确定性复用：当前 2 条 todo + 跨材料最多 1 条（task 7 的未完成项）
+    assert len(result.artifact["action_items"]) == 3
     assert all(
         item["source_turn"] is not None or item["source_task_id"] is not None
         for item in result.artifact["action_items"]

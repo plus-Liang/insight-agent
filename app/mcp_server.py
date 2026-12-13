@@ -17,7 +17,7 @@ import sys
 from typing import Any, TextIO
 
 from app import __version__
-from app.a_client import AInternalClient
+from app.a_client import DEFAULT_TIMEOUT_S, AInternalClient
 from app.config import ConfigError, get_settings, require_a_base_url, require_internal_token
 from app.log import configure_logging, get_logger
 from app.tools.actions import ExtractActionsTool
@@ -227,7 +227,7 @@ def main(argv: list[str] | None = None) -> int:
         client = AInternalClient(
             require_a_base_url(settings),
             require_internal_token(settings),
-            timeout=30.0,
+            timeout=DEFAULT_TIMEOUT_S,
         )
     except ConfigError as exc:
         print(f"failed: {exc}", file=sys.stderr)
