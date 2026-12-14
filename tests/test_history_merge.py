@@ -180,7 +180,13 @@ def test_merge_two_succeeded_sessions_marks_conflicts_and_keeps_both_sources(tmp
         assert set(item) == {
             "id", "who", "what", "when", "source_turn",
             "source_task_id", "confidence", "conflict",
+            "evidence", "time_position", "owner_status", "priority",
+            "dependency", "risk", "confirmation",
         }
+        # P1b：旧产物没有这些字段 → 证据/优先级等 null，确认状态恒 pending。
+        assert item["evidence"] is None
+        assert item["owner_status"] is None
+        assert item["confirmation"] == "pending"
     assert [item["id"] for item in by_what["提交预算初稿"]] == ["a1", "b1"]
     assert all(item["conflict"] is True for item in by_what["提交预算初稿"])
     assert [item["id"] for item in by_what["整理客户反馈"]] == ["a2", "b2"]
@@ -196,6 +202,52 @@ def test_merge_two_succeeded_sessions_marks_conflicts_and_keeps_both_sources(tmp
     assert {source["task_id"] for source in payload["sources"]} == {951, 949}
     assert "note A" in payload["notes"] and "note B" in payload["notes"]
     assert any("冲突" in note for note in payload["notes"])
+
+
+def test_merge_preserves_p1b_fields_and_keeps_conflict(tmp_path) -> None:
+    """P1b：合并白名单同样保留证据/负责人状态等字段，冲突仍标 conflict。"""
+    store = Store(tmp_path / "agent.db")
+    artifacts = {
+        "951": {
+            "summary": "A",
+            "action_items": [
+                {"id": "a1", "who": "张三", "what": "提交预算", "when": "周五",
+                 "source_turn": 1, "source_task_id": "951", "confidence": 0.9,
+                 "evidence": "张三说周五前提交预算", "time_position": "第 3 行",
+                 "owner_status": "explicit", "priority": "high",
+                 "dependency": "等附件确认", "risk": "预算未定稿",
+                 "confirmation": "confirmed"},
+            ],
+            "notes": [],
+        },
+        "949": {
+            "summary": "B",
+            "action_items": [
+                {"id": "b1", "who": "王五", "what": "提交预算", "when": "周五",
+                 "source_turn": 2, "source_task_id": "949", "confidence": 0.8,
+                 "evidence": "王五周五前提交预算", "time_position": "00:12",
+                 "owner_status": "explicit", "priority": "medium",
+                 "dependency": None, "risk": None, "confirmation": "confirmed"},
+            ],
+            "notes": [],
+        },
+    }
+    with running_api(store, artifact_runner(store, artifacts), done_loader()) as client:
+        first = post_session(client, task_id=951, goal="action_items").json()["session_id"]
+        second = post_session(client, task_id=949, goal="action_items").json()["session_id"]
+        merged = post_merge(client, [first, second])
+
+    assert merged.status_code == 200, merged.text
+    items = merged.json()["action_items"]
+    assert len(items) == 2
+    assert all(item["conflict"] is True for item in items)
+    assert {item["evidence"] for item in items} == {
+        "张三说周五前提交预算", "王五周五前提交预算",
+    }
+    assert {item["time_position"] for item in items} == {"第 3 行", "00:12"}
+    assert {item["priority"] for item in items} == {"high", "medium"}
+    assert {item["dependency"] for item in items} == {"等附件确认", None}
+    assert all(item["confirmation"] == "pending" for item in items)
 
 
 def test_merge_marks_conflict_when_same_action_uses_different_verb(tmp_path) -> None:

@@ -19,6 +19,7 @@ from app.orchestrator.context import build_multi_context
 from app.orchestrator.prompts import ASK_GOAL, build_messages
 from app.orchestrator.session_contract import MAX_QUESTION_CHARS
 from app.schema import SchemaError, parse_answer_artifact
+from app.tools.action_fields import enrich_action_items
 
 
 class AnswerQuestionSchemaError(SchemaError):
@@ -92,8 +93,11 @@ class AnswerQuestionTool:
             raise AnswerQuestionSchemaError(
                 str(exc), tokens=response.total_tokens, raw_output=response.content
             ) from None
+        # P1b：证据/负责人状态等字段只从选中的 1..5 条材料原文补齐；匹配不到即 null。
+        artifact_dict = artifact.model_dump()
+        enrich_action_items(artifact_dict.get("action_items"), materials)
         return AnswerQuestionResult(
-            artifact=artifact.model_dump(),
+            artifact=artifact_dict,
             tokens=max(0, int(response.total_tokens)),
             llm_calls=1,
             dropped=dropped,

@@ -13,6 +13,7 @@ from typing import Any
 from app.orchestrator.context import build_context
 from app.orchestrator.prompts import build_messages, is_supported_goal
 from app.schema import SchemaError, parse_artifact
+from app.tools.action_fields import enrich_action_items
 from app.tools.deterministic_actions import build_deterministic_action_items
 from app.tools.errors import ToolInputError
 
@@ -91,6 +92,9 @@ class ExtractActionsTool:
         deterministic_items = build_deterministic_action_items(material, siblings)
         if deterministic_items is not None:
             artifact_dict["action_items"] = deterministic_items
+        else:
+            # LLM 兜底路径也要补齐 P1b 字段：证据只能来自材料原文，匹配不到即 null。
+            enrich_action_items(artifact_dict.get("action_items"), [material], siblings)
 
         return ExtractActionsResult(
             artifact=artifact_dict,

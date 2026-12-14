@@ -33,11 +33,79 @@ def test_valid_artifact_keeps_contract_and_drops_extras() -> None:
     assert artifact.summary == "本周两条行动项。"
     assert artifact.model_dump().keys() == {"summary", "action_items", "notes"}
     item = artifact.action_items[0].model_dump()
-    assert set(item) == {"id", "who", "what", "when", "source_turn", "source_task_id", "confidence"}
+    assert set(item) == {
+        "id", "who", "what", "when", "source_turn", "source_task_id", "confidence",
+        "evidence", "time_position", "owner_status", "priority", "dependency",
+        "risk", "confirmation",
+    }
     assert "owner_email" not in item
     assert item["source_turn"] == 3
     assert item["source_task_id"] == "7"
     assert item["confidence"] == 1.0  # clamp 到 1
+    # P1b：缺省字段有稳定形状，但绝不凭空产生证据/优先级
+    assert item["evidence"] is None
+    assert item["time_position"] is None
+    assert item["owner_status"] == "unconfirmed"
+    assert item["priority"] is None
+    assert item["dependency"] is None
+    assert item["risk"] is None
+    assert item["confirmation"] == "pending"
+
+
+def test_p1b_fields_are_parsed_and_confirmation_cannot_be_confirmed() -> None:
+    raw = {
+        "summary": "s",
+        "action_items": [
+            {
+                "what": "提交预算",
+                "source_task_id": "9",
+                "evidence": "张三说周五前提交预算",
+                "time_position": "第 12 行",
+                "owner_status": "explicit",
+                "priority": "high",
+                "dependency": "等附件确认后再提交",
+                "risk": "预算未定稿",
+                "confirmation": "confirmed",  # 模型/旧数据传入也不采信
+            }
+        ],
+        "notes": [],
+    }
+    artifact, _ = parse_artifact(json.dumps(raw, ensure_ascii=False))
+    item = artifact.action_items[0].model_dump()
+    assert item["evidence"] == "张三说周五前提交预算"
+    assert item["time_position"] == "第 12 行"
+    assert item["owner_status"] == "explicit"
+    assert item["priority"] == "high"
+    assert item["dependency"] == "等附件确认后再提交"
+    assert item["risk"] == "预算未定稿"
+    assert item["confirmation"] == "pending"
+
+
+def test_p1b_invalid_enums_and_overlong_fields_are_dropped_or_clipped() -> None:
+    raw = {
+        "summary": "s",
+        "action_items": [
+            {
+                "what": "w",
+                "source_task_id": "9",
+                "evidence": "证" * 999,
+                "time_position": "位" * 99,
+                "owner_status": "boss",
+                "priority": "urgent",
+                "dependency": "依" * 999,
+                "risk": "险" * 999,
+            }
+        ],
+        "notes": [],
+    }
+    artifact, _ = parse_artifact(json.dumps(raw, ensure_ascii=False))
+    item = artifact.action_items[0].model_dump()
+    assert len(item["evidence"]) == 120
+    assert len(item["time_position"]) == 40
+    assert item["owner_status"] == "unconfirmed"
+    assert item["priority"] is None
+    assert len(item["dependency"]) == 120
+    assert len(item["risk"]) == 120
 
 
 def test_missing_who_and_when_become_null() -> None:

@@ -38,6 +38,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.tools.action_fields import enrich_action_items
 from app.tools.normalize import FIELD_CHARS, structured_result
 
 MAX_ACTION_ITEMS = 5
@@ -410,4 +411,6 @@ def build_deterministic_action_items(
             continue
         seen.add(key)
         items.append(_to_action_item(todo, len(items) + 1))
-    return items
+    # P1b：从当前材料/related 摘要里补 evidence/time_position/owner_status 等可验证字段；
+    # 匹配不到就是 null，不编造，也不改变 what/who/when/来源。
+    return enrich_action_items(items, [material], siblings)

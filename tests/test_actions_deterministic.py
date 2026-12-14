@@ -210,6 +210,15 @@ def test_no_todos_keeps_llm_action_items_as_fallback() -> None:
             "source_turn": 2,
             "source_task_id": None,
             "confidence": 0.4,
+            # P1b：模型给的人名在材料里找不到 → ai_suggested（需人工确认）；
+            # 证据/时间位置没有原文依据 → null；确认状态恒为 pending。
+            "evidence": None,
+            "time_position": None,
+            "owner_status": "ai_suggested",
+            "priority": None,
+            "dependency": None,
+            "risk": None,
+            "confirmation": "pending",
         }
     ]
 

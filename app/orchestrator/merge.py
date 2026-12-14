@@ -22,11 +22,18 @@ from typing import Any
 
 from app.orchestrator.session_contract import (
     CODE_INVALID_PARAM,
+    CONFIRMATION_PENDING,
+    DEPENDENCY_CHARS,
+    EVIDENCE_CHARS,
     GOAL_ASK,
     HISTORY_SUMMARY_CHARS,
     MERGE_SOURCE_LIMIT,
     MERGE_SESSIONS,
     MESSAGE_INVALID_PARAM,
+    OWNER_STATUSES,
+    PRIORITIES,
+    RISK_CHARS,
+    TIME_POSITION_CHARS,
     SessionApiError,
     parse_material_ids,
     whitelist_artifact,
@@ -175,6 +182,13 @@ def _merge_action_items(
                     "source_turn": _positive_int(raw.get("source_turn")),
                     "source_task_id": _text_ref(raw.get("source_task_id")),
                     "confidence": _confidence(raw.get("confidence")),
+                    "evidence": _clipped(raw.get("evidence"), EVIDENCE_CHARS),
+                    "time_position": _clipped(raw.get("time_position"), TIME_POSITION_CHARS),
+                    "owner_status": _owner_status(raw.get("owner_status")),
+                    "priority": _priority(raw.get("priority")),
+                    "dependency": _clipped(raw.get("dependency"), DEPENDENCY_CHARS),
+                    "risk": _clipped(raw.get("risk"), RISK_CHARS),
+                    "confirmation": CONFIRMATION_PENDING,
                     "conflict": False,
                 }
             )
@@ -276,6 +290,19 @@ def _clean(value: Any) -> str | None:
         return None
     text = value.strip()
     return text or None
+
+
+def _clipped(value: Any, limit: int) -> str | None:
+    text = _clean(value)
+    return text[:limit] if text is not None else None
+
+
+def _owner_status(value: Any) -> str | None:
+    return value if value in OWNER_STATUSES else None
+
+
+def _priority(value: Any) -> str | None:
+    return value if value in PRIORITIES else None
 
 
 def _positive_int(value: Any) -> int | None:
