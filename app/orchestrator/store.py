@@ -10,6 +10,8 @@
 ``run_meta`` 只放运行元数据与经 schema 校验后的产物 JSON（产物是 B 的输出，不是材料正文）。
 
 老库升级：``init()`` 幂等补 ``attempt`` 列（默认 1）并重建唯一索引，**不删任何旧行**。
+进程重启/取消的兜底：``reclaim_active()`` 把遗留的 ``queued/running`` 行幂等标成 ``failed``
+（t9/R1，由 ``SessionService.reclaim_orphans_at_startup()`` 在启动时调用）。
 """
 
 from __future__ import annotations
@@ -160,6 +162,21 @@ class Store:
                 "ORDER BY created_at ASC, id ASC LIMIT 1"
             ).fetchone()
         return dict(row) if row else None
+
+    def reclaim_active(self, error_code: str, *, finished_at: str | None = None) -> int:
+        """把遗留的 ``queued/running`` 行幂等标成 ``failed``（t9/R1 孤儿回收）。
+
+        只动 active 行，已终态的行原样保留；返回本次回收条数（第二次调用必为 0）。
+        进程被 kill/容器重启后，旧行会永远停在 active 并让并发闸永久 429——启动时调用本方法兜底。
+        """
+        stamp = finished_at or utc_now_iso()
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "UPDATE session SET status = 'failed', error_code = ?, finished_at = ? "
+                "WHERE status IN ('queued', 'running')",
+                (error_code, stamp),
+            )
+            return int(cursor.rowcount)
 
     def get_session(self, session_id: str) -> dict[str, Any] | None:
         with self._connect() as conn:

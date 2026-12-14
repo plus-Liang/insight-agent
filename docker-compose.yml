@@ -29,6 +29,9 @@ services:
     networks:
       - a_net
     restart: unless-stopped
+    # t9/R1：Agent 会话预算 120s；默认 10s 停机窗口会把 running 行留在库里（重启后永久 429）。
+    # 优雅停机最多等 150s 让在跑会话收尾，超时后 session_service 会把残留 active 行回收成 failed。
+    stop_grace_period: 150s
 
 networks:
   a_net:

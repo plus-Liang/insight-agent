@@ -201,3 +201,34 @@ def test_attempt_must_be_positive(tmp_path) -> None:
     store.init()
     with pytest.raises(ValueError):
         store.create_session("s1", "u1", "t1", "action_items", attempt=0)
+
+
+# ---------------------------------------------------------------- t9/R1：孤儿回收
+
+
+def test_reclaim_active_marks_only_active_rows_and_is_idempotent(tmp_path) -> None:
+    store = Store(tmp_path / "agent.db")
+    store.init()
+    store.create_session("queued1", "u1", "t1", "action_items")
+    store.create_session("running1", "u1", "t2", "action_items")
+    store.mark_running("running1")
+    store.create_session("done1", "u1", "t3", "action_items")
+    store.mark_running("done1")
+    store.finish("done1", "succeeded")
+
+    assert store.reclaim_active("TIMEOUT") == 2
+
+    queued_row = store.get_session("queued1")
+    running_row = store.get_session("running1")
+    done_row = store.get_session("done1")
+    for row in (queued_row, running_row):
+        assert (row["status"], row["error_code"]) == ("failed", "TIMEOUT")
+        assert row["finished_at"].endswith("Z")
+    # 已终态的行原样保留（含 error_code=None 的成功行）
+    assert (done_row["status"], done_row["error_code"]) == ("succeeded", None)
+    assert store.first_active_session() is None
+
+    # 幂等：没有 active 行时再调用返回 0，且不改写 finished_at
+    finished_at = running_row["finished_at"]
+    assert store.reclaim_active("TIMEOUT") == 0
+    assert store.get_session("running1")["finished_at"] == finished_at

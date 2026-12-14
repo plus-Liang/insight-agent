@@ -60,6 +60,14 @@ def test_no_env_file_or_dotenv_mount() -> None:
     assert all(".env" not in str(volume) for volume in agent["volumes"])
 
 
+def test_stop_grace_period_covers_the_session_budget() -> None:
+    """t9/R1：默认 10s 会在 120s 会话中途 SIGKILL，留下 running 行 → 重启后永久 429。"""
+    agent = _compose()["services"]["agent"]
+    value = agent.get("stop_grace_period")
+    assert value == "150s"
+    assert int(str(value).rstrip("s")) >= 120
+
+
 def test_dockerfile_non_root_and_uvicorn_entrypoint() -> None:
     text = _dockerfile()
     assert "python:3.12-slim" in text

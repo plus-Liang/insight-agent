@@ -98,6 +98,20 @@ class BlockingExecutor:
         self.release.set()
 
 
+class NeverStartExecutor:
+    """记录 submit 但从不运行：模拟进程在会话开始前收到 SIGTERM/被 kill。"""
+
+    def __init__(self) -> None:
+        self.submitted: list[tuple] = []
+        self.shutdown_calls: list[tuple[bool, bool]] = []
+
+    def submit(self, fn, *args, **kwargs):  # noqa: ANN001, ANN002, ANN003
+        self.submitted.append((fn, args, kwargs))
+
+    def shutdown(self, wait: bool = True, cancel_futures: bool = True) -> None:
+        self.shutdown_calls.append((wait, cancel_futures))
+
+
 def success_runner(store: Store):
     def run(session_id: str) -> None:
         store.mark_running(session_id)

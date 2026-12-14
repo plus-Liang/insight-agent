@@ -17,6 +17,7 @@ from __future__ import annotations
 import threading
 import uuid
 from concurrent.futures import Executor, ThreadPoolExecutor
+from pathlib import Path
 from typing import Any, Callable
 
 from app.a_client import (
@@ -30,7 +31,7 @@ from app.a_client import (
 )
 from app.config import ConfigError, get_settings, require_a_base_url, require_internal_token
 from app.log import get_logger
-from app.orchestrator.errors import TOOL_FAILED
+from app.orchestrator.errors import TIMEOUT, TOOL_FAILED
 from app.orchestrator.prompts import is_supported_goal
 from app.orchestrator.runner import Orchestrator
 from app.orchestrator.session_contract import (
@@ -64,6 +65,11 @@ from app.orchestrator.store import ACTIVE_STATUSES, TERMINAL_STATUSES, Store
 from app.retrieval import MaterialsClient
 
 logger = get_logger("sessions")
+
+#: t9/R1：进程重启/取消后遗留的 active 会话统一回收成这个码。
+#: 用 ``TIMEOUT`` 是因为它在 §5.2 白名单内（A 有固定文案、且 failed 可 retry）；
+#: 语义更准的 ``INTERRUPTED`` 需要同步契约 §5.2 与 A 的白名单，v1 不复用（详见 t9 报告）。
+ORPHAN_ERROR_CODE = TIMEOUT
 
 
 class SessionService:
@@ -157,10 +163,48 @@ class SessionService:
         return payload, 202
 
     def shutdown(self) -> None:
+        """优雅停机（t9/R1）：先等在跑的会话收尾（compose ``stop_grace_period`` 兜住 120s 预算），
+        再把被取消/未落终态的 active 行回收成 failed——绝不能留下一行让下次启动永久 429。
+
+        注入的 executor（测试替身）不归本服务关闭，但仍做同一套回收，保证 SIGTERM 语义一致。
+        若收尾时间超过 compose 的 ``stop_grace_period``，Docker 会 SIGKILL；那种情况由
+        ``reclaim_orphans_at_startup()`` 在下次启动兜底。
+        """
         if self._owns_executor:
-            self._executor.shutdown(wait=False, cancel_futures=True)
+            self._executor.shutdown(wait=True, cancel_futures=True)
+        self._reclaim_active("shutdown")
+
+    def reclaim_orphans_at_startup(self) -> int:
+        """启动时幂等回收上次进程遗留的 ``queued/running`` 行（t9/R1）。
+
+        - DB 文件不存在 → 直接返回 0（不创建空库文件，``/health`` 不受影响）；
+        - 只动 active 行，返回回收条数；同一进程重复调用必为 0。
+        """
+        return self._reclaim_active("startup")
 
     # ---------------- internals ----------------
+
+    def _db_exists(self) -> bool:
+        return self.store.path != ":memory:" and Path(self.store.path).exists()
+
+    def _reclaim_active(self, reason: str) -> int:
+        if not self._db_exists():
+            return 0
+        try:
+            self.store.init()  # 幂等；确保老库表存在再 UPDATE
+            count = self.store.reclaim_active(ORPHAN_ERROR_CODE)
+        except Exception as exc:  # noqa: BLE001 - 回收失败不能掩盖进程生死；只记类型
+            logger.error(
+                "orphan_reclaim_failed",
+                extra={"reason": reason, "error_type": type(exc).__name__},
+            )
+            return 0
+        if count:
+            logger.warning(
+                "orphan_sessions_reclaimed",
+                extra={"reason": reason, "count": count, "error_code": ORPHAN_ERROR_CODE},
+            )
+        return count
 
     def _preflight(self, task_id: int, user_id: int) -> None:
         """读 A 的任务元数据：task 必须存在且 DONE（B 自己也查一次，不依赖 A 代理）。"""
@@ -231,7 +275,10 @@ class SessionService:
 
 
 def build_default_service() -> SessionService:
-    """生产装配：SQLite + 每次执行现建 A 客户端（执行后关闭），不做跨请求缓存。"""
+    """生产装配：SQLite + 每次执行现建 A 客户端（执行后关闭），不做跨请求缓存。
+
+    启动即回收上次进程遗留的 active 会话（t9/R1）；DB 不存在时是 no-op，不创建空库。
+    """
     settings = get_settings()
     store = Store(settings.agent_db_path)
 
@@ -258,7 +305,9 @@ def build_default_service() -> SessionService:
             if materials is not None:
                 materials.close()
 
-    return SessionService(store=store, runner=runner, task_loader=task_loader)
+    service = SessionService(store=store, runner=runner, task_loader=task_loader)
+    service.reclaim_orphans_at_startup()
+    return service
 
 
 __all__ = ["SessionService", "build_default_service"]
