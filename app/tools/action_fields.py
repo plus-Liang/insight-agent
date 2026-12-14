@@ -375,7 +375,7 @@ class ActionFieldContext:
 
         if who is None:
             owner_status = "unconfirmed"
-        elif _normalized(who) and _normalized(who) in self._owner_norm:
+        elif _likely_person(who) and _normalized(who) and _normalized(who) in self._owner_norm:
             owner_status = "explicit"
         else:
             owner_status = "ai_suggested"
