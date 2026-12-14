@@ -29,6 +29,17 @@ GOAL_ASK = "ask"
 MAX_MATERIALS = 5
 #: 自由问题长度上限（字符；空白或超长 → 400）。
 MAX_QUESTION_CHARS = 500
+#: P1a 回答历史：一次最多列 20 条（A 的 limit 默认/上限同源）。
+MAX_HISTORY_LIMIT = 20
+#: 回答历史里的摘要上限（字符；超出截断，不截到半个字）。
+HISTORY_SUMMARY_CHARS = 120
+#: P1a 合并：一次恰好两条（少于/多于/同一条都 400）。
+MERGE_SESSIONS = 2
+#: 合并结果来源上限（两条回答的来源去重后仍可能多于单条会话的 12）。
+MERGE_SOURCE_LIMIT = 24
+#: 合并问题可选，长度口径与自由提问一致。
+CODE_SESSION_NOT_SUCCEEDED = "SESSION_NOT_SUCCEEDED"
+MESSAGE_SESSION_NOT_SUCCEEDED = "只能合并两条已完成的回答"
 #: 会话行的 ``task_id`` 在多选模式下形如 ``"12,13|q<16hex>"``：
 #: 前半是**规范化材料 id 列表**（升序、去重后校验），后半是问题指纹——幂等键必须包含问题，
 #: 否则同一批材料问两个不同问题会错误复用同一个会话。

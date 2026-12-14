@@ -66,6 +66,16 @@ class SessionRequest(BaseModel):
     question: str | None = None
 
 
+class MergeRequest(BaseModel):
+    """P1a 合并请求体；``session_ids`` 必须恰好两条、互不相同。"""
+
+    model_config = ConfigDict(extra="ignore")
+
+    user_id: int
+    session_ids: list[str]
+    question: str | None = None
+
+
 def _problem(exc: SessionApiError) -> JSONResponse:
     headers = dict(NO_STORE)
     if exc.retry_after is not None:
@@ -146,6 +156,36 @@ def create_session(
         user_id=user_id, task_id=body.task_id, goal=body.goal
     )
     return JSONResponse(payload, status_code=status, headers=dict(NO_STORE))
+
+
+@router.get("/sessions")
+def list_sessions(
+    request: Request,
+    limit: int = 20,
+    user_id: int = Depends(require_service_token),
+) -> JSONResponse:
+    """P1a 回答历史：只回白名单字段（summary <= 120 字、has_action_items）。"""
+    return JSONResponse(
+        _service(request).list_sessions(user_id=user_id, limit=limit),
+        headers=dict(NO_STORE),
+    )
+
+
+@router.post("/sessions/merge")
+def merge_sessions(
+    body: MergeRequest,
+    request: Request,
+    user_id: int = Depends(require_service_token),
+) -> JSONResponse:
+    """P1a 合并两条回答；校验/合并都在服务层，HTTP 只做鉴权与统一错误体。"""
+    if body.user_id != user_id:
+        raise SessionApiError(400, CODE_INVALID_PARAM, "user_id 必须与 X-User-Id 一致")
+    payload = _service(request).merge(
+        user_id=user_id,
+        session_ids=body.session_ids,
+        question=body.question,
+    )
+    return JSONResponse(payload, headers=dict(NO_STORE))
 
 
 @router.get("/sessions/{session_id}")

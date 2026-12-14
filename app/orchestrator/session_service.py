@@ -35,6 +35,12 @@ from app.log import get_logger
 from app.orchestrator.errors import TIMEOUT, TOOL_FAILED
 from app.orchestrator.prompts import is_supported_goal
 from app.orchestrator.runner import Orchestrator
+from app.orchestrator.merge import (
+    artifact_of,
+    build_history_item,
+    merge_sessions,
+    validate_merge_ids,
+)
 from app.orchestrator.session_contract import (
     BUSY_RETRY_AFTER_SECONDS,
     CODE_BUSY,
@@ -45,11 +51,13 @@ from app.orchestrator.session_contract import (
     CODE_QUOTA,
     CODE_SESSION_NOT_FOUND,
     CODE_SESSION_NOT_RETRYABLE,
+    CODE_SESSION_NOT_SUCCEEDED,
     CODE_TASK_NOT_DONE,
     CODE_TASK_NOT_FOUND,
     CODE_UNAVAILABLE,
     CODE_UNSUPPORTED_GOAL,
     GOAL_ASK,
+    MAX_HISTORY_LIMIT,
     MAX_MATERIALS,
     MAX_QUESTION_CHARS,
     MESSAGE_BUSY,
@@ -60,6 +68,7 @@ from app.orchestrator.session_contract import (
     MESSAGE_QUOTA,
     MESSAGE_SESSION_NOT_FOUND,
     MESSAGE_SESSION_NOT_RETRYABLE,
+    MESSAGE_SESSION_NOT_SUCCEEDED,
     MESSAGE_TASK_NOT_DONE,
     MESSAGE_TASK_NOT_FOUND,
     MESSAGE_UNAVAILABLE,
@@ -183,6 +192,62 @@ class SessionService:
         if session is None or str(session["user_id"]) != str(user_id):
             raise SessionApiError(404, CODE_SESSION_NOT_FOUND, MESSAGE_SESSION_NOT_FOUND)
         return build_payload(self.store, session, reused=False)
+
+    def list_sessions(self, *, user_id: int, limit: int = MAX_HISTORY_LIMIT) -> dict[str, Any]:
+        """P1a 回答历史：当前用户最近 ``limit`` 条终态回答（只读）。"""
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1 or limit > MAX_HISTORY_LIMIT:
+            raise SessionApiError(400, CODE_INVALID_PARAM, MESSAGE_INVALID_PARAM)
+        self.store.init()
+        rows = self.store.list_sessions(str(user_id), limit=limit)
+        return {"items": [build_history_item(self.store, row) for row in rows]}
+
+    def merge(
+        self,
+        *,
+        user_id: int,
+        session_ids: Any,
+        question: Any = None,
+    ) -> dict[str, Any]:
+        """P1a 合并两条回答：同用户 + 两条都 succeeded + 不同 + 恰好两条。
+
+        只读：不建会话、不调模型、不写回待办；产物合并严格限定在两条会话的 artifact 上。
+        """
+        ids = validate_merge_ids(session_ids)
+        self._normalize_merge_question(question)
+        self.store.init()
+        records: list[tuple[dict[str, Any], dict[str, Any] | None]] = []
+        for session_id in ids:
+            session = self.store.get_session(session_id)
+            if session is None or str(session["user_id"]) != str(user_id):
+                raise SessionApiError(404, CODE_SESSION_NOT_FOUND, MESSAGE_SESSION_NOT_FOUND)
+            if str(session.get("status")) != "succeeded":
+                raise SessionApiError(
+                    409, CODE_SESSION_NOT_SUCCEEDED, MESSAGE_SESSION_NOT_SUCCEEDED
+                )
+            records.append((session, artifact_of(self.store, session)))
+        payload = merge_sessions(records)
+        logger.info(
+            "sessions_merged",
+            extra={
+                "user_id": user_id,
+                "sessions": len(ids),
+                "action_items": payload["stats"]["action_items"],
+                "conflicts": payload["stats"]["conflicts"],
+            },
+        )
+        return payload
+
+    @staticmethod
+    def _normalize_merge_question(question: Any) -> str:
+        """可选的合并问题：只做长度校验，不参与确定性合并（契约未要求改写）。"""
+        if question is None:
+            return ""
+        if not isinstance(question, str):
+            raise SessionApiError(400, CODE_INVALID_PARAM, MESSAGE_INVALID_PARAM)
+        text = question.strip()
+        if len(text) > MAX_QUESTION_CHARS:
+            raise SessionApiError(400, CODE_INVALID_PARAM, MESSAGE_INVALID_PARAM)
+        return text
 
     def retry(self, *, user_id: int, session_id: str) -> tuple[dict[str, Any], int]:
         self.store.init()
