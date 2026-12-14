@@ -23,9 +23,12 @@ from app.orchestrator.errors import (
     ToolFailureError,
 )
 from app.orchestrator.plan import PlanStep, RunContext, StepOutcome
+from app.orchestrator.session_contract import GOAL_ASK
 from app.orchestrator.store import Store
 from app.schema import SchemaError
 from app.tools import (
+    AnswerQuestionSchemaError,
+    AnswerQuestionTool,
     ExtractActionsSchemaError,
     ExtractActionsTool,
     GetMaterialTool,
@@ -47,6 +50,7 @@ class StepExecutionMixin:
     get_material_tool: GetMaterialTool
     list_siblings_tool: ListSiblingsTool
     extract_actions_tool: ExtractActionsTool
+    answer_question_tool: AnswerQuestionTool
     report_usage_tool: ReportUsageTool
     search_related_tool: SearchRelatedTool | None
 
@@ -122,6 +126,14 @@ class StepExecutionMixin:
     # ---------------- default plan（4 个工具，DAG ≤6） ----------------
 
     def _build_plan(self, ctx: RunContext) -> list[PlanStep]:
+        if ctx.goal == GOAL_ASK:
+            # P0 多选：读 1..5 条材料（每条一次 A 只读调用）→ 一次带来源的问答 → 记账。
+            # 不走 search_related：用户已经明确选了材料，再检索同场景属于扩大范围。
+            return [
+                PlanStep(1, "load_materials", (), self._step_load_materials),
+                PlanStep(2, "answer_question", (1,), self._step_answer_question),
+                PlanStep(3, "report_usage", (2,), self._step_report_usage),
+            ]
         return [
             PlanStep(1, "get_material", (), self._step_get_material),
             # P6-C2：检索优先；失败/无结果/关闭时该步内部回退 list_siblings。
@@ -130,6 +142,50 @@ class StepExecutionMixin:
             PlanStep(3, "extract_actions", (1, 2), self._step_extract_actions),
             PlanStep(4, "report_usage", (3,), self._step_report_usage),
         ]
+
+    def _step_load_materials(self, ctx: RunContext) -> StepOutcome:
+        """多选：逐条读材料元数据 + 结构化结果（A 的 result 端点本身不含 transcript）。"""
+        materials: list[dict[str, Any]] = []
+        for task_id in ctx.material_ids:
+            material = self.get_material_tool.run(task_id, ctx.user_id)
+            task = material.get("task") if isinstance(material, dict) else {}
+            task = task if isinstance(task, dict) else {}
+            status = task.get("status")
+            if isinstance(status, str) and status != "DONE":
+                self.log.warning(
+                    "task_not_done",
+                    extra={"session_id": ctx.session_id, "task_id": task_id, "status": status},
+                )
+                raise ToolFailureError("task is not DONE")
+            materials.append(material)
+        if not materials:
+            raise ToolFailureError("no materials to answer")
+        ctx.materials = materials
+        return StepOutcome()
+
+    def _step_answer_question(self, ctx: RunContext) -> StepOutcome:
+        try:
+            result = self.answer_question_tool.run(
+                ctx.materials,
+                ctx.question,
+                user_id=ctx.user_id,
+                anchor_task_id=ctx.task_id,
+            )
+        except AnswerQuestionSchemaError as exc:
+            ctx.llm_calls += exc.llm_calls
+            ctx.total_tokens += exc.tokens
+            ctx.raw_output = exc.raw_output
+            self.store.set_meta(ctx.session_id, "llm_calls", str(ctx.llm_calls))
+            self.store.set_meta(ctx.session_id, "total_tokens", str(ctx.total_tokens))
+            raise
+        ctx.context = result.context
+        ctx.raw_output = result.raw_output
+        ctx.llm_calls += result.llm_calls
+        ctx.total_tokens += result.tokens
+        self.store.set_meta(ctx.session_id, "llm_calls", str(ctx.llm_calls))
+        self.store.set_meta(ctx.session_id, "total_tokens", str(ctx.total_tokens))
+        ctx.artifact = result.artifact
+        return StepOutcome(tokens=result.tokens)
 
     def _step_get_material(self, ctx: RunContext) -> StepOutcome:
         material = self.get_material_tool.run(ctx.task_id, ctx.user_id)

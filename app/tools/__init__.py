@@ -10,6 +10,7 @@
 """
 
 from app.tools.actions import ExtractActionsResult, ExtractActionsSchemaError, ExtractActionsTool
+from app.tools.answer import AnswerQuestionResult, AnswerQuestionSchemaError, AnswerQuestionTool
 from app.tools.errors import TIMEOUT, TOOL_FAILED, ToolError, ToolInputError
 from app.tools.material import GetMaterialTool
 from app.tools.retrieval import SearchRelatedTool
@@ -19,6 +20,9 @@ from app.tools.usage import ReportUsageTool, UsageReport
 __all__ = [
     "TIMEOUT",
     "TOOL_FAILED",
+    "AnswerQuestionResult",
+    "AnswerQuestionSchemaError",
+    "AnswerQuestionTool",
     "ExtractActionsResult",
     "ExtractActionsSchemaError",
     "ExtractActionsTool",

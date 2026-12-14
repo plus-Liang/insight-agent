@@ -70,6 +70,31 @@ def _cross_material_chat(messages: list[dict[str, str]]) -> dict[str, Any]:
     }
 
 
+def _multi_ask_chat(messages: list[dict[str, str]]) -> dict[str, Any]:
+    """多选问答场景：按上下文里的材料逐条给出来源，证明「每条来源」可复算。"""
+    context = json.loads(messages[-1]["content"])
+    materials = context.get("materials", [])
+    sources: list[dict[str, Any]] = []
+    for material in materials:
+        snippets = material.get("snippets") or []
+        if snippets:
+            sources.append(
+                {
+                    "task_id": material["task_id"],
+                    "turn": snippets[0]["index"],
+                    "quote": str(snippets[0].get("text") or "")[:20],
+                }
+            )
+        else:
+            sources.append({"task_id": material["task_id"], "turn": None, "quote": None})
+    return {
+        "summary": "两条材料的共同点是都在推进同一件事，差异在负责人与截止时间。",
+        "action_items": [],
+        "notes": ["fake A multi_ask scenario"],
+        "sources": sources,
+    }
+
+
 def _artifact(scenario: str) -> dict[str, Any]:
     action_items = [
         {
@@ -248,6 +273,12 @@ class FakeAClient:
                 content=json.dumps(_cross_material_chat(messages), ensure_ascii=False),
                 model="fake-flash",
                 usage={"total_tokens": 120},
+            )
+        if self.scenario == "multi_ask":
+            return ChatResult(
+                content=json.dumps(_multi_ask_chat(messages), ensure_ascii=False),
+                model="fake-flash",
+                usage={"total_tokens": 180},
             )
         if self.scenario == "schema_invalid":
             return ChatResult(content="this is not json", model="fake-flash", usage={"total_tokens": 12})

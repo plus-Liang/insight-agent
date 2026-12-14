@@ -11,6 +11,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from app.orchestrator.session_contract import GOAL_ASK as ASK_GOAL
+
 GOALS = ("action_items", "weekly", "study_plan")
 
 _SCHEMA_BLOCK = """
@@ -99,12 +101,74 @@ _TEMPLATE_MARKERS = {
     "study_plan": "study-plan coach",
 }
 
+# ---------------------------------------------------------------- 多选笔记 → 自由提问（P0）
+
+ASK_TEMPLATE_MARKER = "cross-material answerer"
+
+_ASK_SCHEMA_BLOCK = """
+Return exactly one JSON object with this shape (extra fields are dropped):
+{
+  "summary": "the direct answer, in the question's language",
+  "action_items": [
+    {
+      "id": "stable short id",
+      "who": "named owner or null",
+      "what": "concrete action",
+      "when": "explicit time or null",
+      "source_turn": 2,
+      "source_task_id": "951",
+      "confidence": 0.0
+    }
+  ],
+  "notes": ["short caveats, may be empty"],
+  "sources": [
+    {"task_id": 951, "turn": 2, "quote": "short verbatim evidence (optional)"}
+  ]
+}
+Rules:
+- Answer ONLY from context.materials. Never use outside knowledge, never invent facts,
+  people, dates or numbers. If the materials do not contain the answer, say so plainly in
+  "summary" and return "sources": [].
+- "summary" is the whole answer (one paragraph, <= 400 CJK characters, no markdown).
+  When the question asks to compare, explicitly name the materials (for example
+  "材料 951 与材料 952") and give both commonalities and differences.
+- Sources: every "task_id" MUST be one of context.materials[].task_id; "turn" MUST be one
+  of that material's snippets[].index, or null when the claim comes from its summary /
+  keypoints / todos rather than a specific snippet. Never invent a task id or a turn.
+- Cite the material evidence each claim relies on: compare answers normally cite every
+  material that contributes to the comparison.
+- "action_items" is optional: include items only when the answer naturally produces
+  follow-up actions, at most 5, and each item MUST carry source_task_id or source_turn.
+  Never pad. Return [] when there is nothing to do.
+- "quote" must be copied verbatim from that snippet/summary, at most 60 characters; omit
+  the quote field when you cannot quote exactly.
+- who / when must be null when the materials do not state them. Never guess.
+- Output JSON only; no markdown fences, no commentary.
+""".strip()
+
+_ASK_TEMPLATE = (
+    "You are the cross-material answerer of a meeting-notes assistant. "
+    "Goal: ask. The user selected one to five finished materials and asked a free-form "
+    "question. Synthesize an answer that cites the selected materials segment by segment, "
+    "then optionally list follow-up action items. Stay strictly inside the provided "
+    "structured context (summary / keypoints / todos / snippets); you never see full "
+    "transcripts.\n\n"
+    + _ASK_SCHEMA_BLOCK
+)
+
 
 def is_supported_goal(goal: str) -> bool:
+    """单材料 3 个 goal 的白名单（多选走 :func:`is_ask_goal`，两条路径互不混用）。"""
     return goal in _TEMPLATES
 
 
+def is_ask_goal(goal: str) -> bool:
+    return goal == ASK_GOAL
+
+
 def template_for(goal: str) -> str:
+    if goal == ASK_GOAL:
+        return _ASK_TEMPLATE
     try:
         return _TEMPLATES[goal]
     except KeyError:  # pragma: no cover - CLI/编排入口已先校验

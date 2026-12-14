@@ -29,6 +29,7 @@ from app.orchestrator.session_contract import (
     CODE_SESSION_NOT_FOUND,
     CODE_TOKEN_REQUIRED,
     CODE_UNAVAILABLE,
+    GOAL_ASK,
     MESSAGE_DISABLED,
     MESSAGE_FORBIDDEN,
     MESSAGE_INVALID_PARAM,
@@ -48,13 +49,21 @@ router = APIRouter(prefix="/api/v1", tags=["sessions"])
 
 
 class SessionRequest(BaseModel):
-    """B 内网请求体；``user_id`` 必须与 ``X-User-Id`` 一致。"""
+    """B 内网请求体；``user_id`` 必须与 ``X-User-Id`` 一致。
+
+    两种互斥形态（P0 多选是**新增**形态，单材料三键形态逐字节不变）：
+
+    - 单材料：``task_id`` + ``goal``（白名单 action_items/weekly/study_plan）；
+    - 多选：``material_ids``（1..5，去重）+ ``question`` + ``goal=ask``（可省略，默认 ask）。
+    """
 
     model_config = ConfigDict(extra="ignore")
 
     user_id: int
-    task_id: int
-    goal: str
+    task_id: int | None = None
+    goal: str | None = None
+    material_ids: list[int] | None = None
+    question: str | None = None
 
 
 def _problem(exc: SessionApiError) -> JSONResponse:
@@ -122,6 +131,17 @@ def create_session(
 ) -> JSONResponse:
     if body.user_id != user_id:
         raise SessionApiError(400, CODE_INVALID_PARAM, "user_id 必须与 X-User-Id 一致")
+    if body.material_ids is not None:
+        # 多选形态：不接受 task_id；goal 只认 ask（省略 = ask）；question 必填（service 再校验长度）
+        if body.task_id is not None or (body.goal is not None and body.goal != GOAL_ASK):
+            raise SessionApiError(400, CODE_INVALID_PARAM, MESSAGE_INVALID_PARAM)
+        payload, status = _service(request).start_multi(
+            user_id=user_id, material_ids=body.material_ids, question=body.question
+        )
+        return JSONResponse(payload, status_code=status, headers=dict(NO_STORE))
+    # 单材料形态（与 P6 原有行为逐字节一致）
+    if body.task_id is None or body.goal is None or body.question is not None:
+        raise SessionApiError(400, CODE_INVALID_PARAM, MESSAGE_INVALID_PARAM)
     payload, status = _service(request).start(
         user_id=user_id, task_id=body.task_id, goal=body.goal
     )

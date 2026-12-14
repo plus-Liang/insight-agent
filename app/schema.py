@@ -51,6 +51,152 @@ class Artifact(BaseModel):
     notes: list[str]
 
 
+# ---------------------------------------------------------------- 多选笔记 → 自由提问（P0）
+
+
+class SourceRef(BaseModel):
+    """一条来源：材料 id + 段号（该材料 snippets[].index）+ 可选原文引用。
+
+    ``turn=None`` 表示结论来自该材料的摘要/要点/待办，而不是某个具体片段（不编段号）。
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    task_id: int
+    turn: int | None = None
+    quote: str | None = None
+
+
+class AnswerArtifact(BaseModel):
+    """多选会话产物：与单材料 artifact 同构，额外带 ``sources``（逐条来源）。
+
+    单材料 3 个 goal 仍用 :class:`Artifact`，本模型**只**在两处使用：多选解析与多选二次校验，
+    因此旧路径的 schema 形状与 ``model_dump`` 结果完全不变。
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    summary: str
+    action_items: list[ActionItem]
+    notes: list[str]
+    sources: list[SourceRef]
+
+
+MAX_SOURCES = 12
+MAX_QUOTE_CHARS = 60
+
+
+def _source_ref(raw: Any, allowed: set[int]) -> SourceRef | None:
+    """单条来源：task_id 必须在本次选中的材料集合内，turn 只收正整数（否则视为无段号）。"""
+    if not isinstance(raw, dict):
+        return None
+    task_id = _source_task_id_for(raw.get("task_id"))
+    if task_id is None or task_id not in allowed:
+        return None
+    turn = _source_turn(raw.get("turn"))
+    if not isinstance(turn, int) or turn <= 0:
+        turn = None
+    quote = _text_or_none(raw.get("quote"))
+    if quote is not None:
+        quote = quote[:MAX_QUOTE_CHARS]
+    return SourceRef(task_id=task_id, turn=turn, quote=quote)
+
+
+def _source_task_id_for(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value > 0 else None
+    if isinstance(value, str) and value.strip().isdigit():
+        parsed = int(value.strip())
+        return parsed if parsed > 0 else None
+    return None
+
+
+def parse_answer_artifact(content: str, material_ids: list[int]) -> tuple[AnswerArtifact, int]:
+    """解析多选会话的模型输出；返回 ``(artifact, dropped_action_items)``。
+
+    - ``answer`` 与 ``summary`` 二者取其一（模型可任选，落库统一成 ``summary``）；
+    - action_items 复用单材料的零编造校验（无来源整条丢弃）；
+    - sources 只收本次选中的材料；每一条选中材料**至少出现一次**（模型没引用的补 ``turn=null``，
+      表示"该材料参与了回答"，页面对应「材料 #N」而不是编一个段号）。
+    """
+    if not isinstance(content, str) or not content.strip():
+        raise SchemaError("model output is empty")
+    try:
+        raw = json.loads(_strip_fence(content))
+    except (TypeError, ValueError):
+        raise SchemaError("model output is not valid JSON") from None
+    if not isinstance(raw, dict):
+        raise SchemaError("answer root must be a JSON object")
+
+    answer = _text_or_none(raw.get("answer"))
+    if answer is None:
+        answer = _text_or_none(raw.get("summary"))
+    if answer is None:
+        raise SchemaError("answer.summary must be a non-empty string")
+
+    notes_raw = raw.get("notes", [])
+    if not isinstance(notes_raw, list):
+        raise SchemaError("answer.notes must be an array")
+    notes = [note.strip() for note in notes_raw if isinstance(note, str) and note.strip()]
+
+    items_raw = raw.get("action_items", [])
+    if not isinstance(items_raw, list):
+        raise SchemaError("answer.action_items must be an array")
+
+    items: list[ActionItem] = []
+    dropped: dict[str, int] = {}
+    for index, raw_item in enumerate(items_raw, start=1):
+        item, reason = _action_item(raw_item, index)
+        if reason is not None:
+            dropped[reason] = dropped.get(reason, 0) + 1
+            continue
+        items.append(item)  # type: ignore[arg-type]
+
+    allowed = {int(value) for value in material_ids if int(value) > 0}
+    sources: list[SourceRef] = []
+    seen: set[tuple[int, int | None]] = set()
+    sources_raw = raw.get("sources", [])
+    if isinstance(sources_raw, list):
+        for raw_source in sources_raw:
+            source = _source_ref(raw_source, allowed)
+            if source is None:
+                continue
+            key = (source.task_id, source.turn)
+            if key in seen:
+                continue
+            seen.add(key)
+            sources.append(source)
+            if len(sources) >= MAX_SOURCES:
+                break
+    for task_id in sorted(allowed):
+        if len(sources) >= MAX_SOURCES:
+            break
+        if all(source.task_id != task_id for source in sources):
+            sources.append(SourceRef(task_id=task_id, turn=None, quote=None))
+
+    total_dropped = sum(dropped.values())
+    if total_dropped:
+        logger.warning(
+            "answer_items_dropped",
+            extra={"dropped": total_dropped, "reasons": dropped},
+        )
+
+    return (
+        AnswerArtifact(summary=answer, action_items=items, notes=notes, sources=sources),
+        total_dropped,
+    )
+
+
+def revalidate_answer(artifact: dict[str, Any]) -> AnswerArtifact:
+    """多选产物交付前最后一道闸（与 :func:`revalidate` 同语义，保留 sources）。"""
+    try:
+        return AnswerArtifact.model_validate(artifact)
+    except ValidationError:
+        raise SchemaError("answer artifact failed final schema validation") from None
+
+
 def _strip_fence(text: str) -> str:
     stripped = text.strip()
     if stripped.startswith("```"):

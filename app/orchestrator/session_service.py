@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import json
 import threading
 import uuid
 from concurrent.futures import Executor, ThreadPoolExecutor
@@ -39,6 +40,7 @@ from app.orchestrator.session_contract import (
     CODE_BUSY,
     CODE_BYOK_UNAVAILABLE,
     CODE_DISABLED,
+    CODE_INVALID_PARAM,
     CODE_MODEL_UNAVAILABLE,
     CODE_QUOTA,
     CODE_SESSION_NOT_FOUND,
@@ -47,9 +49,13 @@ from app.orchestrator.session_contract import (
     CODE_TASK_NOT_FOUND,
     CODE_UNAVAILABLE,
     CODE_UNSUPPORTED_GOAL,
+    GOAL_ASK,
+    MAX_MATERIALS,
+    MAX_QUESTION_CHARS,
     MESSAGE_BUSY,
     MESSAGE_BYOK_UNAVAILABLE,
     MESSAGE_DISABLED,
+    MESSAGE_INVALID_PARAM,
     MESSAGE_MODEL_UNAVAILABLE,
     MESSAGE_QUOTA,
     MESSAGE_SESSION_NOT_FOUND,
@@ -60,6 +66,8 @@ from app.orchestrator.session_contract import (
     MESSAGE_UNSUPPORTED_GOAL,
     SessionApiError,
     build_payload,
+    material_key,
+    parse_material_ids,
 )
 from app.orchestrator.store import ACTIVE_STATUSES, TERMINAL_STATUSES, Store
 from app.retrieval import MaterialsClient
@@ -123,6 +131,51 @@ class SessionService:
         )
         return payload, 202
 
+    def start_multi(
+        self, *, user_id: int, material_ids: list[int], question: str
+    ) -> tuple[dict[str, Any], int]:
+        """P0 多选：1..5 条材料 + 自由问题 → goal=ask 会话；返回 ``(payload, http_status)``。
+
+        幂等键包含**问题指纹**（见 :func:`material_key`）：同一批材料问两个不同问题，是两个会话。
+        预检顺序与单材料一致：入参 → 材料归属/未删 → 全部 DONE → 并发闸；额度由 A 代理预检。
+        """
+        ids = self._normalize_material_ids(material_ids)
+        text = self._normalize_question(question)
+        self.store.init()
+        self._preflight_many(ids, user_id)
+        key = material_key(ids, text)
+
+        with self._lock:
+            existing = self.store.latest_by_key(str(user_id), key, GOAL_ASK)
+            if existing is not None:
+                status = 200 if existing["status"] in TERMINAL_STATUSES else 202
+                return build_payload(self.store, existing, reused=True), status
+            self._require_idle()
+            session_id = uuid.uuid4().hex
+            session, created = self.store.create_session(session_id, str(user_id), key, GOAL_ASK)
+            if not created:  # pragma: no cover - 上面已查过 latest_by_key
+                latest = self.store.latest_by_key(str(user_id), key, GOAL_ASK)
+                return build_payload(self.store, latest or session, reused=True), 202
+            # 必须先落 question/material_ids 再 submit：后台线程（测试里是同步执行器）
+            # 一启动就会读这两项，晚一步写就会让会话失败成 TOOL_FAILED。
+            self.store.set_meta(session_id, "question", text)
+            self.store.set_meta(
+                session_id, "material_ids", json.dumps([str(value) for value in ids])
+            )
+            payload = build_payload(self.store, session, reused=False)
+
+        self._submit(session_id)
+        logger.info(
+            "session_accepted_multi",
+            extra={
+                "session_id": session_id,
+                "user_id": user_id,
+                "materials": len(ids),
+                "goal": GOAL_ASK,
+            },
+        )
+        return payload, 202
+
     def get(self, *, user_id: int, session_id: str) -> dict[str, Any]:
         # 新/被清空的 DB 上 GET 可能先于任何 POST：先幂等建表，避免 sqlite "no such table" 500
         self.store.init()
@@ -138,7 +191,10 @@ class SessionService:
             raise SessionApiError(404, CODE_SESSION_NOT_FOUND, MESSAGE_SESSION_NOT_FOUND)
         if session["status"] != "failed":
             raise SessionApiError(409, CODE_SESSION_NOT_RETRYABLE, MESSAGE_SESSION_NOT_RETRYABLE)
-        task_id, goal = int(session["task_id"]), str(session["goal"])
+        goal = str(session["goal"])
+        if goal == GOAL_ASK:
+            return self._retry_multi(session, user_id, session_id)
+        task_id = int(session["task_id"])
         if not is_supported_goal(goal):
             raise SessionApiError(400, CODE_UNSUPPORTED_GOAL, MESSAGE_UNSUPPORTED_GOAL)
 
@@ -159,6 +215,44 @@ class SessionService:
         logger.info(
             "session_retried",
             extra={"session_id": new_id, "parent_session_id": session_id, "attempt": attempt},
+        )
+        return payload, 202
+
+    def _retry_multi(
+        self, session: dict[str, Any], user_id: int, session_id: str
+    ) -> tuple[dict[str, Any], int]:
+        """多选会话重试：材料列表取自会话行，问题取自 ``run_meta.question``（不重新问用户）。"""
+        key = str(session["task_id"])
+        ids = parse_material_ids(key)
+        question = self.store.get_meta(session_id, "question") or ""
+        if not ids or not question:
+            # 会话行缺失必要上下文（历史脏数据）：不可重试，避免用空问题再花一次额度
+            raise SessionApiError(409, CODE_SESSION_NOT_RETRYABLE, MESSAGE_SESSION_NOT_RETRYABLE)
+        self._preflight_many(ids, user_id)
+        with self._lock:
+            self._require_idle()
+            attempt = self.store.next_attempt(str(user_id), key, GOAL_ASK)
+            new_id = uuid.uuid4().hex
+            new_session, created = self.store.create_session(
+                new_id, str(user_id), key, GOAL_ASK, attempt=attempt
+            )
+            if not created:  # pragma: no cover - attempt 递增后不应撞键
+                raise SessionApiError(409, CODE_SESSION_NOT_RETRYABLE, MESSAGE_SESSION_NOT_RETRYABLE)
+            self.store.set_meta(new_id, "question", question)
+            self.store.set_meta(
+                new_id, "material_ids", json.dumps([str(value) for value in ids])
+            )
+            payload = build_payload(self.store, new_session, reused=False)
+
+        self._submit(new_id)
+        logger.info(
+            "session_retried_multi",
+            extra={
+                "session_id": new_id,
+                "parent_session_id": session_id,
+                "attempt": attempt,
+                "materials": len(ids),
+            },
         )
         return payload, 202
 
@@ -208,6 +302,18 @@ class SessionService:
 
     def _preflight(self, task_id: int, user_id: int) -> None:
         """读 A 的任务元数据：task 必须存在且 DONE（B 自己也查一次，不依赖 A 代理）。"""
+        status = self._load_task_status(task_id, user_id)
+        if status != "DONE":
+            raise SessionApiError(409, CODE_TASK_NOT_DONE, MESSAGE_TASK_NOT_DONE)
+
+    def _preflight_many(self, material_ids: list[int], user_id: int) -> None:
+        """多选预检：1..5 条**全部**属于当前用户、未软删、DONE；任一不满足即按单材料同码拒绝。"""
+        for task_id in material_ids:
+            status = self._load_task_status(task_id, user_id)
+            if status != "DONE":
+                raise SessionApiError(409, CODE_TASK_NOT_DONE, MESSAGE_TASK_NOT_DONE)
+
+    def _load_task_status(self, task_id: int, user_id: int) -> Any:
         try:
             task = self._task_loader(task_id, user_id)
         except ConfigError:
@@ -224,9 +330,38 @@ class SessionService:
             raise SessionApiError(503, CODE_UNAVAILABLE, MESSAGE_UNAVAILABLE) from None
         except AClientError:
             raise SessionApiError(503, CODE_UNAVAILABLE, MESSAGE_UNAVAILABLE) from None
-        status = task.get("status") if isinstance(task, dict) else None
-        if status != "DONE":
-            raise SessionApiError(409, CODE_TASK_NOT_DONE, MESSAGE_TASK_NOT_DONE)
+        return task.get("status") if isinstance(task, dict) else None
+
+    # ---------------- 多选入参归一化 ----------------
+
+    @staticmethod
+    def _normalize_material_ids(material_ids: Any) -> list[int]:
+        """1..5 个正整数、不允许重复、不允许缺省；不合法 → 400 INVALID_PARAM。"""
+        if not isinstance(material_ids, (list, tuple)):
+            raise SessionApiError(400, CODE_INVALID_PARAM, MESSAGE_INVALID_PARAM)
+        if len(material_ids) < 1 or len(material_ids) > MAX_MATERIALS:
+            raise SessionApiError(400, CODE_INVALID_PARAM, MESSAGE_INVALID_PARAM)
+        ids: list[int] = []
+        for value in material_ids:
+            if isinstance(value, bool):
+                raise SessionApiError(400, CODE_INVALID_PARAM, MESSAGE_INVALID_PARAM)
+            try:
+                parsed = int(str(value).strip())
+            except (TypeError, ValueError):
+                raise SessionApiError(400, CODE_INVALID_PARAM, MESSAGE_INVALID_PARAM) from None
+            if parsed <= 0:
+                raise SessionApiError(400, CODE_INVALID_PARAM, MESSAGE_INVALID_PARAM)
+            ids.append(parsed)
+        if len(set(ids)) != len(ids):
+            raise SessionApiError(400, CODE_INVALID_PARAM, MESSAGE_INVALID_PARAM)
+        return ids
+
+    @staticmethod
+    def _normalize_question(question: Any) -> str:
+        text = question.strip() if isinstance(question, str) else ""
+        if not text or len(text) > MAX_QUESTION_CHARS:
+            raise SessionApiError(400, CODE_INVALID_PARAM, MESSAGE_INVALID_PARAM)
+        return text
 
     def _require_idle(self) -> None:
         if self.store.first_active_session() is not None:
