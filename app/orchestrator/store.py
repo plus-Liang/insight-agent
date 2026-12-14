@@ -154,6 +154,20 @@ class Store:
         current = row["max_attempt"] if row and row["max_attempt"] is not None else 0
         return int(current) + 1
 
+    def list_sessions(self, user_id: str, *, limit: int = 20) -> list[dict[str, Any]]:
+        """当前用户的**终态**会话，按结束时间倒序（P1a 回答历史）。
+
+        只取 ``succeeded/failed``：queued/running 不是"回答"，列出来只会让页面误点。
+        失败行保留是为了让历史如实显示"这次没有完成"（merge 时仍会拒绝）。
+        """
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM session WHERE user_id = ? AND status IN ('succeeded', 'failed') "
+                "ORDER BY COALESCE(finished_at, created_at) DESC, created_at DESC, id DESC LIMIT ?",
+                (user_id, limit),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def first_active_session(self) -> dict[str, Any] | None:
         """全局是否有排队/执行中的会话（P6-Agent 页：全局并发 1）。"""
         with self._connect() as conn:

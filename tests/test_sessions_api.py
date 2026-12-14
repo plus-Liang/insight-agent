@@ -180,6 +180,7 @@ def test_request_path_never_writes_candidates_or_todos() -> None:
         REPO_ROOT / "app" / "orchestrator" / "steps.py",
         REPO_ROOT / "app" / "orchestrator" / "store.py",
         REPO_ROOT / "app" / "orchestrator" / "session_service.py",
+        REPO_ROOT / "app" / "orchestrator" / "merge.py",
         *sorted((REPO_ROOT / "app" / "tools").glob("*.py")),
     ]
     for path in request_path_files:
