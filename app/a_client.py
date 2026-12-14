@@ -4,6 +4,10 @@
 - 只发 ``X-Agent-Token`` + ``X-User-Id``，不接触模型 Key、不直连模型厂商；
 - 错误映射明确：超时 → ``ATimeoutError(code=TIMEOUT)``，401/403 → ``AAuthError``，
   其它 4xx/5xx/坏 JSON → ``AClientError/ABadResponseError(code=TOOL_FAILED)``；
+- **P6-Agent 页（契约 §5.2）**：A 的业务拒绝必须保真，不能一律吞成 ``TOOL_FAILED``——
+  404 → ``ATaskNotFoundError(code=TASK_NOT_FOUND)``；429 或 body.code=AGENT_QUOTA_EXCEEDED →
+  ``AQuotaError``；503 且 body.code=MODEL_UNAVAILABLE / BYOK_UNAVAILABLE → 同名错误类。
+  只读 A 的 ``{code,message}`` 里的 **code**，不把 message/正文带进异常文本；
 - 异常消息不含 token、响应正文或请求消息（避免把材料带进日志）。
 
 运行时预算（与 runner 一致）：单次 A HTTP 调用默认 60s（连接 5s），
@@ -46,6 +50,53 @@ class AAuthError(AClientError):
 
 class ABadResponseError(AClientError):
     code = "TOOL_FAILED"
+
+
+# ---------------- P6-Agent 页：A 的业务拒绝保真（契约 §5.2） ----------------
+
+
+class ATaskNotFoundError(AClientError):
+    """A 返回 404：任务不存在/不属于该用户/在回收站（A 不泄露存在性）。"""
+
+    code = "TASK_NOT_FOUND"
+
+
+class AQuotaError(AClientError):
+    """A 返回 429（或 body.code=AGENT_QUOTA_EXCEEDED）：本月 Agent 额度已用完。"""
+
+    code = "AGENT_QUOTA_EXCEEDED"
+
+
+class AModelUnavailableError(AClientError):
+    """A 返回 503 + body.code=MODEL_UNAVAILABLE：部署没有可用云端模型。"""
+
+    code = "MODEL_UNAVAILABLE"
+
+
+class AByokUnavailableError(AClientError):
+    """A 返回 503 + body.code=BYOK_UNAVAILABLE：用户 Key 不可用且不回退平台 Key。"""
+
+    code = "BYOK_UNAVAILABLE"
+
+
+#: 需要原样透传成会话 ``error_code`` 的 A 业务码（其余仍归 TOOL_FAILED/TIMEOUT）。
+PASSTHROUGH_CODES = (
+    AQuotaError.code,
+    AModelUnavailableError.code,
+    AByokUnavailableError.code,
+)
+
+
+def _error_code_of(response: httpx.Response) -> str | None:
+    """只读 A 错误响应里的 ``code`` 字段；坏 JSON/缺字段 → None（绝不回显正文）。"""
+    try:
+        payload = response.json()
+    except ValueError:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    code = payload.get("code")
+    return code if isinstance(code, str) and code.strip() else None
 
 
 @dataclass(frozen=True)
@@ -140,9 +191,20 @@ class AInternalClient:
         status = response.status_code
         if status in (401, 403):
             raise AAuthError(f"A internal API rejected the service credentials (status={status})")
+        if status == 404:
+            # 任务不存在/不属于该 user/在回收站：A 用同一个 404，B 不猜测存在性
+            raise ATaskNotFoundError("A internal API says the task does not exist for this user")
         if status == 429:
-            raise AClientError("A internal API quota exceeded (status=429)")
+            raise AQuotaError("A rejected the call: the monthly agent quota is exhausted")
+        if status == 503:
+            code = _error_code_of(response)
+            if code == AModelUnavailableError.code:
+                raise AModelUnavailableError("A reports no cloud model is available")
+            if code == AByokUnavailableError.code:
+                raise AByokUnavailableError("A reports the user's model key is unavailable")
+            raise AClientError(f"A internal API is unavailable (status={status})")
         if status >= 400:
+            # 其它 4xx/5xx：仍按通用失败处理（body.code 不参与会话错误码）
             raise AClientError(f"A internal API returned an error (status={status})")
         try:
             return response.json()
@@ -151,13 +213,21 @@ class AInternalClient:
 
     # ---------------- endpoints ----------------
 
+    def get_task(self, task_id: str | int, user_id: str | int) -> dict[str, Any]:
+        """P6-Agent 页：只读任务元数据（status/scene/display_name/…，无 transcript）。"""
+        safe_id = quote(str(task_id), safe="")
+        payload = self._request("GET", f"/api/v1/internal/agent/tasks/{safe_id}", user_id=user_id)
+        if not isinstance(payload, dict):
+            raise ABadResponseError("A internal task payload must be a JSON object")
+        return payload
+
     def get_material(self, task_id: str | int, user_id: str | int) -> dict[str, Any]:
         """任务元数据 + 结构化结果（A 的 result 端点本身就无 transcript 字段）。"""
+        task = self.get_task(task_id, user_id)
         safe_id = quote(str(task_id), safe="")
-        task = self._request("GET", f"/api/v1/internal/agent/tasks/{safe_id}", user_id=user_id)
         result = self._request("GET", f"/api/v1/internal/agent/tasks/{safe_id}/result", user_id=user_id)
-        if not isinstance(task, dict) or not isinstance(result, dict):
-            raise ABadResponseError("A internal task/result payload must be JSON objects")
+        if not isinstance(result, dict):
+            raise ABadResponseError("A internal result payload must be a JSON object")
         return {"task": task, "result": result}
 
     def list_siblings(

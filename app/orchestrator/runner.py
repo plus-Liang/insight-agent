@@ -42,7 +42,7 @@ from app.orchestrator.plan import PlanStep, RunContext, validate_plan
 from app.orchestrator.prompts import is_supported_goal
 from app.orchestrator.result import RunResult, load_result, meta_int
 from app.orchestrator.steps import StepExecutionMixin
-from app.orchestrator.store import Store
+from app.orchestrator.store import TERMINAL_STATUSES, Store
 from app.schema import SchemaError, revalidate
 from app.tools import (
     ExtractActionsTool,
@@ -102,23 +102,63 @@ class Orchestrator(StepExecutionMixin):
         task_id: str,
         goal: str,
         plan: Sequence[PlanStep] | None = None,
+        attempt: int = 1,
     ) -> RunResult:
-        """幂等执行一次会话；返回可交付的结果（不打印、不写正文）。"""
+        """幂等执行一次会话；返回可交付的结果（不打印、不写正文）。
+
+        幂等键 = ``(user_id, task_id, goal, attempt)``（P6-Agent 页由 ``attempt`` 支持
+        失败后重试；CLI 默认 attempt=1，行为与 P5 完全一致）。
+        """
         if not is_supported_goal(goal):
             raise ValueError(f"unsupported goal: {goal}")
         user_id, task_id = str(user_id), str(task_id)
 
         self.store.init()
-        existing = self.store.find_by_key(user_id, task_id, goal)
+        existing = self.store.find_by_key(user_id, task_id, goal, attempt=attempt)
         if existing is not None:
             return load_result(self.store, existing, reused=True)
 
         session_id = uuid.uuid4().hex
-        session, created = self.store.create_session(session_id, user_id, task_id, goal)
+        session, created = self.store.create_session(
+            session_id, user_id, task_id, goal, attempt=attempt
+        )
         if not created:
             # 并发同键：另一个进程先插入，直接复用（不再调 A）
             return load_result(self.store, session, reused=True)
+        return self._execute(session_id=session_id, user_id=user_id, task_id=task_id,
+                             goal=goal, plan=plan)
 
+    def execute_session(
+        self, session_id: str, *, plan: Sequence[PlanStep] | None = None
+    ) -> RunResult:
+        """执行**已落库**的 queued 会话（P6-Agent 页：HTTP 先 202，后台线程跑这里）。
+
+        已终态的会话直接按复用返回（不重复花钱）；不存在 → ``ValueError``。
+        """
+        session = self.store.get_session(session_id)
+        if session is None:
+            raise ValueError(f"unknown session: {session_id}")
+        if session["status"] in TERMINAL_STATUSES:
+            return load_result(self.store, session, reused=True)
+        return self._execute(
+            session_id=session["id"],
+            user_id=str(session["user_id"]),
+            task_id=str(session["task_id"]),
+            goal=str(session["goal"]),
+            plan=plan,
+        )
+
+    # ---------------- execution ----------------
+
+    def _execute(
+        self,
+        *,
+        session_id: str,
+        user_id: str,
+        task_id: str,
+        goal: str,
+        plan: Sequence[PlanStep] | None,
+    ) -> RunResult:
         self.store.mark_running(session_id)
         ctx = RunContext(session_id=session_id, user_id=user_id, task_id=task_id, goal=goal)
         start = self._now()

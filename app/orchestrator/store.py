@@ -1,12 +1,15 @@
 """SQLite 运行元数据仓储：只有 3 张表，**没有任何正文列**。
 
-表结构（P5-C4 写死）：
-- ``session(id, user_id, task_id, goal, status, error_code, started_at, finished_at, created_at)``
+表结构（P5-C4 写死；P6-Agent 页只给 session 增 ``attempt`` 一列）：
+- ``session(id, user_id, task_id, goal, attempt, status, error_code, started_at, finished_at, created_at)``
 - ``step(session_id, step_no, tool, status, latency_ms, tokens, error_code)``
 - ``run_meta(session_id, key, value)``
 
-幂等键 ``(user_id, task_id, goal)`` 由唯一索引兜底：同键第二次 run 必然读到同一 session。
+幂等键 ``(user_id, task_id, goal, attempt)`` 由唯一索引兜底：同键第二次 run 必然读到同一 session。
+``attempt`` 从 1 起，只由"失败后重试"递增（旧会话行原样保留，审计可查）。
 ``run_meta`` 只放运行元数据与经 schema 校验后的产物 JSON（产物是 B 的输出，不是材料正文）。
+
+老库升级：``init()`` 幂等补 ``attempt`` 列（默认 1）并重建唯一索引，**不删任何旧行**。
 """
 
 from __future__ import annotations
@@ -24,14 +27,13 @@ CREATE TABLE IF NOT EXISTS session (
     user_id     TEXT NOT NULL,
     task_id     TEXT NOT NULL,
     goal        TEXT NOT NULL,
+    attempt     INTEGER NOT NULL DEFAULT 1,
     status      TEXT NOT NULL,
     error_code  TEXT,
     started_at  TEXT,
     finished_at TEXT,
     created_at  TEXT NOT NULL
 );
-CREATE UNIQUE INDEX IF NOT EXISTS session_idempotency
-    ON session (user_id, task_id, goal);
 CREATE TABLE IF NOT EXISTS step (
     session_id TEXT NOT NULL,
     step_no    INTEGER NOT NULL,
@@ -50,7 +52,10 @@ CREATE TABLE IF NOT EXISTS run_meta (
 );
 """
 
+IDEMPOTENCY_INDEX = "session_attempt_idempotency"
+
 TERMINAL_STATUSES = ("succeeded", "failed")
+ACTIVE_STATUSES = ("queued", "running")
 
 
 def utc_now_iso() -> str:
@@ -77,30 +82,82 @@ class Store:
             conn.close()
 
     def init(self) -> None:
+        """建表 + 幂等迁移（补 attempt 列、重建唯一索引；不删旧行）。"""
         with self._connect() as conn:
             conn.executescript(SCHEMA_SQL)
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(session)")}
+            if "attempt" not in columns:
+                # P6-Agent 页：老库（P5 三键唯一）无损升级，存量行 attempt=1
+                conn.execute("ALTER TABLE session ADD COLUMN attempt INTEGER NOT NULL DEFAULT 1")
+            conn.execute("DROP INDEX IF EXISTS session_idempotency")
+            conn.execute(
+                f"CREATE UNIQUE INDEX IF NOT EXISTS {IDEMPOTENCY_INDEX} "
+                "ON session (user_id, task_id, goal, attempt)"
+            )
 
     # ---------------- session ----------------
 
-    def create_session(self, session_id: str, user_id: str, task_id: str, goal: str) -> tuple[dict[str, Any], bool]:
-        """幂等创建：返回 ``(session, created)``；同键已存在时 created=False。"""
+    def create_session(
+        self,
+        session_id: str,
+        user_id: str,
+        task_id: str,
+        goal: str,
+        *,
+        attempt: int = 1,
+    ) -> tuple[dict[str, Any], bool]:
+        """幂等创建：返回 ``(session, created)``；同键（含 attempt）已存在时 created=False。"""
+        if attempt < 1:
+            raise ValueError(f"attempt must be >= 1, got {attempt}")
         with self._connect() as conn:
             cursor = conn.execute(
-                "INSERT OR IGNORE INTO session (id, user_id, task_id, goal, status, created_at) "
-                "VALUES (?, ?, ?, ?, 'queued', ?)",
-                (session_id, user_id, task_id, goal, utc_now_iso()),
+                "INSERT OR IGNORE INTO session (id, user_id, task_id, goal, attempt, status, created_at) "
+                "VALUES (?, ?, ?, ?, ?, 'queued', ?)",
+                (session_id, user_id, task_id, goal, attempt, utc_now_iso()),
             )
             created = cursor.rowcount == 1
-        session = self.find_by_key(user_id, task_id, goal)
+        session = self.find_by_key(user_id, task_id, goal, attempt=attempt)
         if session is None:  # pragma: no cover - INSERT OR IGNORE 后必然可读
             raise RuntimeError("session row missing after insert")
         return session, created
 
-    def find_by_key(self, user_id: str, task_id: str, goal: str) -> dict[str, Any] | None:
+    def find_by_key(
+        self, user_id: str, task_id: str, goal: str, *, attempt: int = 1
+    ) -> dict[str, Any] | None:
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT * FROM session WHERE user_id = ? AND task_id = ? AND goal = ?",
+                "SELECT * FROM session WHERE user_id = ? AND task_id = ? AND goal = ? AND attempt = ?",
+                (user_id, task_id, goal, attempt),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def latest_by_key(self, user_id: str, task_id: str, goal: str) -> dict[str, Any] | None:
+        """同 (user,task,goal) 的**最新 attempt**（重试后 POST 同键应复用最新那次）。"""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM session WHERE user_id = ? AND task_id = ? AND goal = ? "
+                "ORDER BY attempt DESC, created_at DESC, id DESC LIMIT 1",
                 (user_id, task_id, goal),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def next_attempt(self, user_id: str, task_id: str, goal: str) -> int:
+        """下一次重试的 attempt 号（没有历史 → 1）。"""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT MAX(attempt) AS max_attempt FROM session "
+                "WHERE user_id = ? AND task_id = ? AND goal = ?",
+                (user_id, task_id, goal),
+            ).fetchone()
+        current = row["max_attempt"] if row and row["max_attempt"] is not None else 0
+        return int(current) + 1
+
+    def first_active_session(self) -> dict[str, Any] | None:
+        """全局是否有排队/执行中的会话（P6-Agent 页：全局并发 1）。"""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM session WHERE status IN ('queued', 'running') "
+                "ORDER BY created_at ASC, id ASC LIMIT 1"
             ).fetchone()
         return dict(row) if row else None
 

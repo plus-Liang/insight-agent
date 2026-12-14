@@ -11,10 +11,15 @@ from app.a_client import (
     CONNECT_TIMEOUT_S,
     DEFAULT_TIMEOUT_S,
     MAX_TOKENS,
+    PASSTHROUGH_CODES,
     AAuthError,
+    AByokUnavailableError,
     AClientError,
     ABadResponseError,
     AInternalClient,
+    AModelUnavailableError,
+    AQuotaError,
+    ATaskNotFoundError,
     ATimeoutError,
 )
 
@@ -205,3 +210,78 @@ def test_chat_rejects_non_numeric_task_id() -> None:
             client.chat(user_id="1", task_id="task-x", messages=[{"role": "user", "content": "x"}])
     finally:
         client.close()
+
+
+# ---------------------------------------------------------------- P6-Agent 页：错误保真
+
+
+def test_get_task_reads_metadata_endpoint_with_headers() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"task_id": 9, "status": "DONE", "scene": "meeting"})
+
+    client = _client(handler)
+    try:
+        task = client.get_task("9", "2")
+    finally:
+        client.close()
+
+    assert task["status"] == "DONE"
+    assert [request.url.path for request in seen] == ["/api/v1/internal/agent/tasks/9"]
+    assert seen[0].headers["X-Agent-Token"] == TOKEN
+    assert seen[0].headers["X-User-Id"] == "2"
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "expected"),
+    [
+        (404, {"code": "TASK_NOT_FOUND", "message": "UPSTREAM_SECRET_TEXT"}, ATaskNotFoundError),
+        (429, {"code": "AGENT_QUOTA_EXCEEDED", "message": "UPSTREAM_SECRET_TEXT"}, AQuotaError),
+        (503, {"code": "MODEL_UNAVAILABLE", "message": "UPSTREAM_SECRET_TEXT"}, AModelUnavailableError),
+        (503, {"code": "BYOK_UNAVAILABLE", "message": "UPSTREAM_SECRET_TEXT"}, AByokUnavailableError),
+        (503, {"code": "SOMETHING_ELSE", "message": "UPSTREAM_SECRET_TEXT"}, AClientError),
+        (500, {"code": "INTERNAL_ERROR", "message": "UPSTREAM_SECRET_TEXT"}, AClientError),
+    ],
+)
+def test_business_rejections_are_classified_by_status_and_code(status, body, expected) -> None:
+    """契约 §5.2：A 的额度/模型/Key 拒绝必须保真，不能吞成 TOOL_FAILED。"""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status, json=body)
+
+    client = _client(handler)
+    try:
+        with pytest.raises(expected) as excinfo:
+            client.chat(user_id="1", task_id="1", messages=[{"role": "user", "content": "x"}])
+    finally:
+        client.close()
+
+    if expected is AClientError:
+        assert type(excinfo.value) is AClientError
+    assert excinfo.value.code in {"TASK_NOT_FOUND", "AGENT_QUOTA_EXCEEDED", "MODEL_UNAVAILABLE",
+                                  "BYOK_UNAVAILABLE", "TOOL_FAILED"}
+    assert body["message"] not in str(excinfo.value)  # 不回显 A 的 message 字段
+
+
+def test_passthrough_codes_are_exactly_the_three_business_codes() -> None:
+    from app.orchestrator.errors import PASSTHROUGH_CODES as ORCHESTRATOR_CODES
+
+    assert PASSTHROUGH_CODES == ("AGENT_QUOTA_EXCEEDED", "MODEL_UNAVAILABLE", "BYOK_UNAVAILABLE")
+    # 两处定义必须同步（a_client 决定"哪些 A 错误被分类"，errors 决定"哪些码被透传"）
+    assert ORCHESTRATOR_CODES == PASSTHROUGH_CODES
+
+
+def test_error_code_parsing_tolerates_non_json_error_bodies() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, text="<html>gateway</html>")
+
+    client = _client(handler)
+    try:
+        with pytest.raises(AClientError) as excinfo:
+            client.get_task("9", "2")
+    finally:
+        client.close()
+    assert type(excinfo.value) is AClientError
+    assert "gateway" not in str(excinfo.value)

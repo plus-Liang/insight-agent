@@ -13,10 +13,12 @@ from typing import Any, Callable
 
 from app.a_client import AClientError
 from app.orchestrator.errors import (
+    PASSTHROUGH_CODES,
     SCHEMA_INVALID,
     TIMEOUT,
     TOOL_FAILED,
     OrchestrationFailure,
+    PassthroughFailure,
     StepTimeoutError,
     ToolFailureError,
 )
@@ -61,8 +63,16 @@ class StepExecutionMixin:
             error_code = SCHEMA_INVALID
             failure = SchemaError("artifact schema validation failed")
         except AClientError as exc:
-            error_code = TIMEOUT if exc.code == TIMEOUT else TOOL_FAILED
-            failure = StepTimeoutError("A call timed out") if error_code == TIMEOUT else ToolFailureError()
+            # P6-Agent 页：A 的业务拒绝（额度/模型/Key）保真透传，其余仍是 TOOL_FAILED/TIMEOUT。
+            if exc.code in PASSTHROUGH_CODES:
+                error_code = exc.code
+                failure = PassthroughFailure(exc.code)
+            elif exc.code == TIMEOUT:
+                error_code = TIMEOUT
+                failure = StepTimeoutError("A call timed out")
+            else:
+                error_code = TOOL_FAILED
+                failure = ToolFailureError()
         except OrchestrationFailure as exc:
             error_code = exc.code
             failure = exc

@@ -9,11 +9,12 @@
 ```
 app/
   __init__.py   版本号
-  main.py       FastAPI 入口：/health、/version、启动日志
+  main.py       FastAPI 入口：/health、/version、sessions 路由、启动日志
   config.py     env-only 配置、ConfigError、调用 A 的 httpx 客户端
   log.py        一行一条 JSON 的结构化日志（token 脱敏兜底）
-  a_client.py   A internal 最小客户端（tasks/result/siblings/chat）
+  a_client.py   A internal 最小客户端（tasks/result/siblings/chat）+ 业务错误保真
   schema.py     产物 schema：多余字段丢弃、无来源 action_item 丢弃
+  api/          P6-Agent 页 HTTP 层：sessions 三端点、服务间鉴权、{code,message} 错误体
   tools/        工具：material / siblings / retrieval / actions / usage（MCP 复用同一层）
   retrieval/    P6-C1 BM25 内存索引 + A materials 客户端（不索引 transcript）
   mcp_server.py 最小 stdio MCP：3 个只读工具，无写工具
@@ -21,6 +22,7 @@ app/
   deliver.py    候选行动项交付（只投 /internal/agent/candidates，不写 todos）
   cli.py        编排 CLI（app.cli；agent.cli 为薄别名）
   orchestrator/ 状态机、计划执行、上下文白名单、SQLite 3 表、幂等
+                 + session_service.py（P6-Agent 页：受理/轮询/重试/后台执行/响应白名单）
 agent/mcp.py    python -m agent.mcp 薄转发（与 agent.cli 同模式）
 tests/          pytest（不依赖 Docker）
 Dockerfile      python:3.12-slim，非 root，uvicorn :8090
@@ -64,6 +66,53 @@ python -m app.cli run --task 1 --goal action_items --fake-a
 - 幂等键 `(user_id, task_id, goal)`：第二次 run 返回同一 `session_id`，不新增 step、不新增 A chat 调用。
 - 第 2 步是 `search_related`（P6-C2）：检索失败/无结果/`AGENT_RETRIEVAL_ENABLED=false` 时回退 `list_siblings`；
   回退本身失败仍按原语义让该步/会话 `failed`，`error_code` 为 `TOOL_FAILED` / `TIMEOUT`，不静默跳过。
+
+## HTTP 编排接口（P6-Agent 页 / 契约）
+
+> 契约：`docs/项目/录音纪要平台/方案-Agent页接真实数据.md`（A 文档仓）。**浏览器不直连本服务**：
+> A 用登录态代理到这里；本服务只认服务间 `X-Agent-Token`（= `AGENT_INTERNAL_TOKEN`）+ `X-User-Id`，
+> 不开放 CORS/docs/OpenAPI，端口只绑 `127.0.0.1:8090`。
+
+| 方法 | 路径 | 语义 | 状态码 |
+|---|---|---|---|
+| POST | `/api/v1/sessions` | 受理一次会话（body `{user_id, task_id, goal}`） | 新会话 **202**（`queued` 快照）；同键已终态 **200**；同键执行中 **202**（`reused:true`） |
+| GET | `/api/v1/sessions/{session_id}` | 轮询/读取（按 `user_id` 隔离） | 200；不存在/他人 **404** `SESSION_NOT_FOUND` |
+| POST | `/api/v1/sessions/{session_id}/retry` | 仅 `failed` 可重试（`attempt+1`，旧行保留） | 202；非 failed **409** `SESSION_NOT_RETRYABLE` |
+
+- **异步**：HTTP 只等到"会话落库为 queued"；执行在后台单线程（`Orchestrator.execute_session`，
+  单步 60s / 整会话 120s）。客户端按 3s 轮询 GET；任何异常都会把会话推到 `failed`，绝不停在 `running`。
+- **幂等**：键 `(user_id, task_id, goal, attempt)`；POST 同键返回**最新 attempt**，不重复调模型；
+  失败后用 retry 生成 `attempt+1` 的新行，旧行可查（审计）。
+- **并发**：全局 1、同用户 1。不同键 + 已有 active 会话 → **429** `AGENT_BUSY`（`Retry-After: 5`）；
+  同键重复请求不算 busy。
+- **错误体**：一律 `{"code": "...", "message": "..."}`（中文固定文案；不回显上游正文/英文 reason）。
+  请求层码：`INVALID_PARAM` / `UNSUPPORTED_GOAL` / `AGENT_TOKEN_REQUIRED` / `AGENT_FORBIDDEN` /
+  `AGENT_INTERNAL_DISABLED` / `TASK_NOT_FOUND` / `TASK_NOT_DONE` / `SESSION_NOT_FOUND` /
+  `SESSION_NOT_RETRYABLE` / `AGENT_QUOTA_EXCEEDED` / `AGENT_BUSY` / `MODEL_UNAVAILABLE` /
+  `BYOK_UNAVAILABLE` / `AGENT_UNAVAILABLE`。
+- **会话层错误码**（HTTP 200 + `status=failed`）：`STEP_LIMIT` / `TIMEOUT` / `TOOL_FAILED` /
+  `SCHEMA_INVALID`，以及 P6 新增的三个**保真透传**码 `AGENT_QUOTA_EXCEEDED` / `MODEL_UNAVAILABLE` /
+  `BYOK_UNAVAILABLE`（A 的 429/503 不再被吞成"读取材料失败"）。
+- **响应白名单**：`session_id/status/goal/task_id/attempt/reused/artifact/source_task_ids/stats/
+  error_code/created_at/started_at/finished_at`；`artifact` 只含 `summary/action_items/notes`，
+  每条 action_item 必须带来源（无来源条目被丢弃）；不含 `reason`/`debug`/`transcript`/费用/模型名。
+- **只读 + 人工确认**：本接口与执行链**不调用** A 的 candidates/todos；候选行动项写回仍只在
+  A 详情页由用户勾选（P5-C6）。
+
+```powershell
+# 受理（PowerShell 5.1 会把内联 JSON 的引号吃掉，这里用文件传 body）
+'{"user_id":1,"task_id":951,"goal":"action_items"}' | Set-Content body.json -Encoding ascii
+curl.exe -s -X POST http://127.0.0.1:8090/api/v1/sessions `
+  -H "X-Agent-Token: $env:AGENT_INTERNAL_TOKEN" -H "X-User-Id: 1" `
+  -H "Content-Type: application/json" --data-binary "@body.json"
+# {"session_id":"…32hex","status":"queued","attempt":1,"reused":false,…}
+
+# 轮询
+curl.exe -s http://127.0.0.1:8090/api/v1/sessions/<session_id> `
+  -H "X-Agent-Token: $env:AGENT_INTERNAL_TOKEN" -H "X-User-Id: 1"
+```
+
+> 并发假设：进程内锁 + 单线程执行器，因此**必须单 worker 运行**（Dockerfile 的 uvicorn 未加 `--workers`）。
 
 ## 工具与跨材料（P5-C5 / P6-C2）
 
@@ -153,7 +202,7 @@ python -m py_compile app/*.py app/tools/*.py
 python -m app.mcp --list
 ```
 
-测试不依赖 Docker：health/version、配置缺 token 的明确错误、日志 JSON 与 token 脱敏、httpx 客户端 base_url/token 头、compose/Dockerfile 静态断言、C4 的状态机/幂等/SQLite 三表/CLI 正反例/`agent.cli` 别名，以及 C5 的工具单测（fake A / httpx MockTransport）、两条同 scene 任务的跨材料带入、已完成 todo 不带、`source_task_id`、工具超时 → 会话 failed、MCP `--list` 3 个只读工具、`tools/call` 只读与无 DB 残留。
+测试不依赖 Docker：health/version、配置缺 token 的明确错误、日志 JSON 与 token 脱敏、httpx 客户端 base_url/token 头、compose/Dockerfile 静态断言、C4 的状态机/幂等/SQLite 三表/CLI 正反例/`agent.cli` 别名，以及 C5 的工具单测（fake A / httpx MockTransport）、两条同 scene 任务的跨材料带入、已完成 todo 不带、`source_task_id`、工具超时 → 会话 failed、MCP `--list` 3 个只读工具、`tools/call` 只读与无 DB 残留。P6-Agent 页新增：sessions 三端点的鉴权/校验/幂等/轮询/隔离、重试与 `attempt` 迁移、并发 429、runner 崩溃兜底、预检错误码保真，以及"请求链不写回 candidates/todos"的静态守卫（共 361 条）。
 
 ## 构建镜像
 
