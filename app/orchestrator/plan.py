@@ -34,6 +34,12 @@ class RunContext:
     artifact: dict[str, Any] | None = None
     llm_calls: int = 0
     total_tokens: int = 0
+    #: P0 多选：勾选的 1..5 条材料 id（字符串形式，顺序即用户勾选顺序）。
+    material_ids: list[str] = field(default_factory=list)
+    #: P0 多选：用户的自由问题（创建会话时落 run_meta，重试时原样复用）。
+    question: str = ""
+    #: P0 多选：逐条材料的 ``{task, result}``（只保留结构化字段，不含 transcript）。
+    materials: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

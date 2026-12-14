@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.orchestrator.session_contract import MAX_MATERIALS
+
 MAX_SIBLINGS = 5
 MAX_SNIPPETS = 3
 SNIPPET_CHARS = 500
@@ -173,4 +175,61 @@ def build_context(
         },
         "related": _related(siblings),
         "snippets": _snippets(result),
+    }
+
+
+# ---------------------------------------------------------------- 多选笔记 → 自由提问（P0）
+
+MAX_QUESTION_CHARS = 500
+MATERIAL_TITLE_CHARS = 120
+
+
+def _indexed_snippets(result: dict[str, Any]) -> list[dict[str, Any]]:
+    """带段号的片段：``index`` 从 1 起，作为模型引用时的 ``turn``（= 「第 N 段」）。
+
+    仍复用 :func:`_snippets` 的白名单裁剪（≤3 段、每段 ≤500 字、只留 text/speaker/line）。
+    """
+    indexed: list[dict[str, Any]] = []
+    for index, snippet in enumerate(_snippets(result), start=1):
+        if isinstance(snippet, str):
+            indexed.append({"index": index, "text": snippet})
+        else:
+            indexed.append(
+                {
+                    "index": index,
+                    "text": snippet.get("text"),
+                    "speaker": snippet.get("speaker"),
+                    "line": snippet.get("line"),
+                }
+            )
+    return indexed
+
+
+def build_multi_context(
+    materials: list[dict[str, Any]] | None, question: str
+) -> dict[str, Any]:
+    """多选会话的上下文：每条材料只带摘要/要点/待办/≤3 段片段，**绝不带全文**。
+
+    键集合固定（question + materials[]），材料顺序 = 用户勾选顺序（A 侧已去重）：
+    ``{"question": str, "materials": [{task_id,title,summary,keypoints,todos,snippets[]}]}``。
+    """
+    items: list[dict[str, Any]] = []
+    for material in (materials or [])[:MAX_MATERIALS]:
+        material = _dict(material)
+        task = _dict(material.get("task"))
+        result = _dict(material.get("result"))
+        task_id = task.get("task_id") or task.get("id")
+        items.append(
+            {
+                "task_id": task_id,
+                "title": _clip(_text(task.get("display_name")), MATERIAL_TITLE_CHARS),
+                "summary": _clip(_text(result.get("summary")), SUMMARY_CHARS),
+                "keypoints": _keypoints(result.get("keypoints")),
+                "todos": _todos(result.get("todos")),
+                "snippets": _indexed_snippets(result),
+            }
+        )
+    return {
+        "question": (question or "").strip()[:MAX_QUESTION_CHARS],
+        "materials": items,
     }

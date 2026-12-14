@@ -41,10 +41,12 @@ from app.orchestrator.errors import (
 from app.orchestrator.plan import PlanStep, RunContext, validate_plan
 from app.orchestrator.prompts import is_supported_goal
 from app.orchestrator.result import RunResult, load_result, meta_int
+from app.orchestrator.session_contract import GOAL_ASK, parse_material_ids
 from app.orchestrator.steps import StepExecutionMixin
 from app.orchestrator.store import TERMINAL_STATUSES, Store
-from app.schema import SchemaError, revalidate
+from app.schema import SchemaError, revalidate, revalidate_answer
 from app.tools import (
+    AnswerQuestionTool,
     ExtractActionsTool,
     GetMaterialTool,
     ListSiblingsTool,
@@ -78,6 +80,8 @@ class Orchestrator(StepExecutionMixin):
         self.get_material_tool = GetMaterialTool(client)
         self.list_siblings_tool = ListSiblingsTool(client)
         self.extract_actions_tool = ExtractActionsTool(client)
+        # P0 多选：一次问答（1..5 条材料的结构化上下文），与单材料工具并存、互不覆盖。
+        self.answer_question_tool = AnswerQuestionTool(client)
         self.report_usage_tool = ReportUsageTool(store)
         self.retrieval_enabled = (
             get_settings().agent_retrieval_enabled
@@ -134,18 +138,33 @@ class Orchestrator(StepExecutionMixin):
         """执行**已落库**的 queued 会话（P6-Agent 页：HTTP 先 202，后台线程跑这里）。
 
         已终态的会话直接按复用返回（不重复花钱）；不存在 → ``ValueError``。
+
+        P0 多选（goal=ask）：材料 id 列表从会话行的 ``task_id`` 列解析，问题从 ``run_meta.question``
+        读取——两者都是创建会话时写入的，重试时原样复用（不重新问用户）。
         """
         session = self.store.get_session(session_id)
         if session is None:
             raise ValueError(f"unknown session: {session_id}")
         if session["status"] in TERMINAL_STATUSES:
             return load_result(self.store, session, reused=True)
+        goal = str(session["goal"])
+        task_id = str(session["task_id"])
+        material_ids: list[str] = []
+        question = ""
+        if goal == GOAL_ASK:
+            material_ids = [str(value) for value in parse_material_ids(session["task_id"])]
+            question = self.store.get_meta(session["id"], "question") or ""
+            if not material_ids or not question:
+                raise ValueError("multi-material session is missing material_ids/question")
+            task_id = material_ids[0]
         return self._execute(
             session_id=session["id"],
             user_id=str(session["user_id"]),
-            task_id=str(session["task_id"]),
-            goal=str(session["goal"]),
+            task_id=task_id,
+            goal=goal,
             plan=plan,
+            material_ids=material_ids,
+            question=question,
         )
 
     # ---------------- execution ----------------
@@ -158,9 +177,13 @@ class Orchestrator(StepExecutionMixin):
         task_id: str,
         goal: str,
         plan: Sequence[PlanStep] | None,
+        material_ids: Sequence[str] | None = None,
+        question: str = "",
     ) -> RunResult:
         self.store.mark_running(session_id)
         ctx = RunContext(session_id=session_id, user_id=user_id, task_id=task_id, goal=goal)
+        ctx.material_ids = [str(value) for value in (material_ids or [])]
+        ctx.question = question
         start = self._now()
         executed = 0
         try:
@@ -177,8 +200,11 @@ class Orchestrator(StepExecutionMixin):
                 raise SessionTimeoutError("session exceeded the time budget")
             if ctx.artifact is None:
                 raise SchemaError("no artifact produced")
-            artifact = revalidate(ctx.artifact)
-            ctx.artifact = artifact.model_dump()
+            if goal == GOAL_ASK:
+                # 多选产物多一个 sources；用独立模型校验，单材料路径的 Artifact 形状不变
+                ctx.artifact = revalidate_answer(ctx.artifact).model_dump()
+            else:
+                ctx.artifact = revalidate(ctx.artifact).model_dump()
         except StepLimitError:
             return self._fail(session_id, STEP_LIMIT)
         except (SessionTimeoutError, StepTimeoutError):
