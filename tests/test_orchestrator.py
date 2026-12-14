@@ -70,14 +70,28 @@ def test_artifact_contract_and_deterministic_reuse_fields(store: Store) -> None:
             "source_turn",
             "source_task_id",
             "confidence",
+            "evidence",
+            "time_position",
+            "owner_status",
+            "priority",
+            "dependency",
+            "risk",
+            "confirmation",
         }
         assert item["source_turn"] is None  # 确定性复用不带 turn
         assert item["source_task_id"] is not None
         assert item["confidence"] == 1.0
+        assert item["confirmation"] == "pending"
     first, second, carried = items
     assert first["who"] == "张三" and first["when"] == "周五"
     assert second["who"] is None and second["when"] is None
     assert carried["source_task_id"] == "7"
+    # P1b：负责人状态按材料原文判定；没有原文证据时证据/时间位置保持 null。
+    assert first["owner_status"] == "explicit"
+    assert second["owner_status"] == "unconfirmed"
+    assert carried["owner_status"] == "unconfirmed"
+    assert first["evidence"] is None or isinstance(first["evidence"], str)
+    assert all(item["time_position"] is None for item in items)
     # LLM 的 summary/notes 保留，其 action_items 不再采用
     assert artifact["summary"] == "本周周会梳理出预算与客户反馈两条行动项。"
     assert artifact["notes"] == ["仅依据结构化摘要与待办"]

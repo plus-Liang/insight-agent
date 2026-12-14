@@ -79,7 +79,30 @@ SESSION_ID_LENGTH = 32
 ARTIFACT_KEYS = ("summary", "action_items", "notes")
 #: 多选会话 artifact 的**额外**键（只在 sources 非空时出现，旧 payload 形状不受影响）。
 SOURCE_KEYS = ("task_id", "turn", "quote")
-ACTION_ITEM_KEYS = ("id", "who", "what", "when", "source_turn", "source_task_id", "confidence")
+#: P1b：行动项可验证字段（与 app.schema/app.tools.action_fields 同口径）。
+EVIDENCE_CHARS = 120
+TIME_POSITION_CHARS = 40
+DEPENDENCY_CHARS = 120
+RISK_CHARS = 120
+OWNER_STATUSES = ("explicit", "unconfirmed", "ai_suggested")
+PRIORITIES = ("high", "medium", "low")
+CONFIRMATION_PENDING = "pending"
+ACTION_ITEM_KEYS = (
+    "id",
+    "who",
+    "what",
+    "when",
+    "source_turn",
+    "source_task_id",
+    "confidence",
+    "evidence",
+    "time_position",
+    "owner_status",
+    "priority",
+    "dependency",
+    "risk",
+    "confirmation",
+)
 PAYLOAD_KEYS = (
     "session_id",
     "status",
@@ -146,6 +169,25 @@ def _confidence(value: Any) -> float:
     if number != number:  # NaN
         return 0.0
     return min(1.0, max(0.0, number))
+
+
+def _clipped(value: Any, limit: int) -> str | None:
+    text = _text_or_none(value)
+    return text[:limit] if text is not None else None
+
+
+def _owner_status(value: Any) -> str | None:
+    """只透出枚举内的值；缺失/非法 → null（不替 B 猜负责人状态）。"""
+    return value if value in OWNER_STATUSES else None
+
+
+def _priority(value: Any) -> str | None:
+    return value if value in PRIORITIES else None
+
+
+def _confirmation(_value: Any) -> str:
+    """Agent 行动项在响应边界仍恒为 pending，绝不把 confirmed 透给页面。"""
+    return CONFIRMATION_PENDING
 
 
 def _sources(raw: Any) -> list[dict[str, Any]]:
@@ -216,6 +258,13 @@ def whitelist_artifact(raw: Any) -> dict[str, Any] | None:
                     "source_turn": source_turn,
                     "source_task_id": None if source_task_id is None else str(source_task_id),
                     "confidence": _confidence(raw_item.get("confidence")),
+                    "evidence": _clipped(raw_item.get("evidence"), EVIDENCE_CHARS),
+                    "time_position": _clipped(raw_item.get("time_position"), TIME_POSITION_CHARS),
+                    "owner_status": _owner_status(raw_item.get("owner_status")),
+                    "priority": _priority(raw_item.get("priority")),
+                    "dependency": _clipped(raw_item.get("dependency"), DEPENDENCY_CHARS),
+                    "risk": _clipped(raw_item.get("risk"), RISK_CHARS),
+                    "confirmation": _confirmation(raw_item.get("confirmation")),
                 }
             )
     return {"summary": summary, "action_items": items, "notes": notes}

@@ -23,6 +23,16 @@ from app.log import get_logger
 
 logger = get_logger("schema")
 
+# P1b 行动项字段上限/枚举：与 app.tools.action_fields 同口径（此处独立定义，
+# 避免 schema 反向依赖工具包）。
+MAX_EVIDENCE_CHARS = 120
+MAX_TIME_POSITION_CHARS = 40
+MAX_DEPENDENCY_CHARS = 120
+MAX_RISK_CHARS = 120
+OWNER_STATUSES = ("explicit", "unconfirmed", "ai_suggested")
+PRIORITIES = ("high", "medium", "low")
+CONFIRMATION_PENDING = "pending"
+
 _FENCE_START = re.compile(r"^```[A-Za-z0-9_-]*\s*")
 _FENCE_END = re.compile(r"\s*```$")
 
@@ -41,6 +51,15 @@ class ActionItem(BaseModel):
     source_turn: int | str | None = None
     source_task_id: str | None = None
     confidence: float = 0.0
+    # P1b：可验证字段。默认值只保证形状稳定；真实值由 app.tools.action_fields
+    # 从材料原文补齐（owner_status=unconfirmed 表示“没有负责人”，不是模型结论）。
+    evidence: str | None = None
+    time_position: str | None = None
+    owner_status: str = "unconfirmed"
+    priority: str | None = None
+    dependency: str | None = None
+    risk: str | None = None
+    confirmation: str = CONFIRMATION_PENDING
 
 
 class Artifact(BaseModel):
@@ -240,6 +259,24 @@ def _confidence(value: Any) -> float:
     return min(1.0, max(0.0, number))
 
 
+def _owner_status(value: Any) -> str:
+    return value if value in OWNER_STATUSES else "unconfirmed"
+
+
+def _priority(value: Any) -> str | None:
+    return value if value in PRIORITIES else None
+
+
+def _confirmation(_value: Any) -> str:
+    """Agent 行动项永远待确认：模型/B 传入的 confirmed 一律不采信。"""
+    return CONFIRMATION_PENDING
+
+
+def _clipped(value: Any, limit: int) -> str | None:
+    text = _text_or_none(value)
+    return text[:limit] if text is not None else None
+
+
 def _action_item(raw: Any, index: int) -> tuple[ActionItem | None, str | None]:
     """返回 ``(item, drop_reason)``；``drop_reason`` 只用于计数，不日志内容。"""
     if not isinstance(raw, dict):
@@ -261,6 +298,13 @@ def _action_item(raw: Any, index: int) -> tuple[ActionItem | None, str | None]:
             source_turn=source_turn,
             source_task_id=source_task_id,
             confidence=_confidence(raw.get("confidence")),
+            evidence=_clipped(raw.get("evidence"), MAX_EVIDENCE_CHARS),
+            time_position=_clipped(raw.get("time_position"), MAX_TIME_POSITION_CHARS),
+            owner_status=_owner_status(raw.get("owner_status")),
+            priority=_priority(raw.get("priority")),
+            dependency=_clipped(raw.get("dependency"), MAX_DEPENDENCY_CHARS),
+            risk=_clipped(raw.get("risk"), MAX_RISK_CHARS),
+            confirmation=_confirmation(raw.get("confirmation")),
         ),
         None,
     )
