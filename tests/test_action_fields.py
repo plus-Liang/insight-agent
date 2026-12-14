@@ -73,7 +73,7 @@ def test_951_evidence_owner_status_and_explicit_risk_are_extracted() -> None:
 
     assert items[0]["evidence"] == "赵六补充渠道拆分按周三周四推进"
     assert "未点名" in items[0]["risk"]
-    assert items[0]["owner_status"] == "explicit"
+    assert items[0]["owner_status"] == "ai_suggested"
     assert items[0]["time_position"] is None
 
     assert items[1]["evidence"] == "李四负责整理附件"
