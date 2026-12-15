@@ -41,8 +41,24 @@ def test_env_contract_has_expected_keys() -> None:
         "AGENT_INTERNAL_TOKEN",
         "AGENT_DB_PATH",
         "AGENT_RETRIEVAL_ENABLED",
+        "LOCAL_EMBED_MODEL_PATH",
     }
     assert env["AGENT_RETRIEVAL_ENABLED"] == "${AGENT_RETRIEVAL_ENABLED:-true}"
+    assert env["LOCAL_EMBED_MODEL_PATH"] == "/models/bge-small-zh-v1.5"
+
+
+def test_local_embedding_model_is_a_read_only_host_mount() -> None:
+    """P3b3：95MB 模型不进镜像，只从宿主只读挂载到 /models。"""
+    volumes = _compose()["services"]["agent"]["volumes"]
+    assert "${LOCAL_EMBED_MODEL_DIR:-../models}:/models:ro" in volumes
+    model_mounts = [str(volume) for volume in volumes if "/models" in str(volume)]
+    assert model_mounts and all(mount.endswith(":/models:ro") for mount in model_mounts)
+
+
+def test_requirements_pin_local_embedding_deps() -> None:
+    entries = (REPO_ROOT / "requirements.txt").read_text(encoding="utf-8").split()
+    for name in ("onnxruntime", "numpy", "tokenizers"):
+        assert any(entry.startswith(f"{name}==") for entry in entries), name
 
 
 def test_joins_a_external_network() -> None:

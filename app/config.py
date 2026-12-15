@@ -1,7 +1,8 @@
 """B 服务配置：只读环境变量，不读 A 的数据库，不持有模型 Key。
 
 约定（任务卡 P5-C3 / §0 边界）：
-- 只认 ``A_BASE_URL``、``AGENT_INTERNAL_TOKEN``、``AGENT_DB_PATH`` 三个变量；
+- 只认 ``Settings`` 里声明的环境变量（``A_BASE_URL`` / ``AGENT_INTERNAL_TOKEN`` /
+  ``AGENT_DB_PATH`` / ``AGENT_RETRIEVAL_ENABLED`` / ``LOCAL_EMBED_MODEL_PATH``）；
 - 缺 token **不阻止** ``/health`` 启动，但构造调用 A 的客户端时必须报明确配置错误；
 - ``ConfigError`` 的消息只写变量名与修法，绝不带 token 值。
 """
@@ -18,6 +19,8 @@ from app.a_client import DEFAULT_TIMEOUT_S
 
 DEFAULT_A_BASE_URL = "http://app:8080"
 DEFAULT_DB_PATH = "./data/agent.db"
+#: P3b3 本地 embedding 模型目录（compose 把宿主只读挂到 /models；模型文件不进仓库/镜像）。
+DEFAULT_LOCAL_EMBED_MODEL_PATH = "/models/bge-small-zh-v1.5"
 
 
 class ConfigError(RuntimeError):
@@ -41,6 +44,8 @@ class Settings(BaseSettings):
     agent_db_path: str = DEFAULT_DB_PATH
     # P6-C2：跨材料 BM25 检索开关（默认开；关掉后回退到 list_siblings）
     agent_retrieval_enabled: bool = True
+    # P3b3：本地 embedding 模型目录；目录缺失/加载失败时知识库自动回退纯 BM25（不阻塞启动）
+    local_embed_model_path: str = DEFAULT_LOCAL_EMBED_MODEL_PATH
 
 
 @lru_cache(maxsize=1)
