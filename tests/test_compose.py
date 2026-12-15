@@ -1,4 +1,4 @@
-"""compose / Dockerfile 静态断言：profile、回环端口、外部 A 网络、非 root 镜像。
+﻿"""compose / Dockerfile 静态断言：profile、回环端口、外部 A 网络、非 root 镜像。
 
 不依赖 Docker 守护进程，只读文件。
 """
@@ -50,7 +50,7 @@ def test_env_contract_has_expected_keys() -> None:
 def test_local_embedding_model_is_a_read_only_host_mount() -> None:
     """P3b3：95MB 模型不进镜像，只从宿主只读挂载到 /models。"""
     volumes = _compose()["services"]["agent"]["volumes"]
-    assert "${LOCAL_EMBED_MODEL_DIR:-../models}:/models:ro" in volumes
+    assert "${LOCAL_EMBED_MODEL_DIR:-../../models}:/models:ro" in volumes
     model_mounts = [str(volume) for volume in volumes if "/models" in str(volume)]
     assert model_mounts and all(mount.endswith(":/models:ro") for mount in model_mounts)
 
@@ -93,3 +93,4 @@ def test_dockerfile_non_root_and_uvicorn_entrypoint() -> None:
     copy_lines = [line for line in text.splitlines() if line.strip().upper().startswith("COPY")]
     assert copy_lines
     assert all(".env" not in line for line in copy_lines)
+
