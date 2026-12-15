@@ -1,4 +1,4 @@
-﻿"""P3b 知识库问答：B 侧 HTTP 契约 + 检索/作答/缓存边界。
+"""P3b 知识库问答：B 侧 HTTP 契约 + 检索/作答/缓存边界。
 
 覆盖卡面验收：
 - 无材料 / 无命中 → 明确「知识库里没有找到直接依据」，**不调模型**、不编 sources；
@@ -34,6 +34,7 @@ from app.knowledge.service import (
     NO_MATERIAL_ANSWER,
     KnowledgeService,
 )
+from app.knowledge.rerank import RERANK_TEMPLATE_MARKER, RerankError, parse_rerank_ids
 from app.main import app
 from app.retrieval.materials import MaterialsClient
 
@@ -81,7 +82,11 @@ class FakeMaterials:
 
 
 class FakeChat:
-    """记录 messages 的对话客户端替身；``error`` 非空时抛出对应 A 异常。"""
+    """记录 messages 的对话客户端替身；``error`` 非空时抛出对应 A 异常。
+
+    ``rerank_content`` / ``rerank_error`` 只对 rerank 请求生效（按 system 提示词指纹区分），
+    便于在同一测试里分别控制「rerank 一次调用」与「作答调用」。
+    """
 
     def __init__(
         self,
@@ -89,10 +94,16 @@ class FakeChat:
         *,
         total_tokens: int = 123,
         error: Exception | None = None,
+        rerank_content: str | None = None,
+        rerank_tokens: int = 50,
+        rerank_error: Exception | None = None,
     ) -> None:
         self.content = content
         self.total_tokens = total_tokens
         self.error = error
+        self.rerank_content = rerank_content
+        self.rerank_tokens = rerank_tokens
+        self.rerank_error = rerank_error
         self.calls: list[dict[str, Any]] = []
 
     def __enter__(self) -> "FakeChat":
@@ -105,8 +116,13 @@ class FakeChat:
         self, *, user_id: Any, task_id: Any, messages: list[dict[str, str]]
     ) -> FakeChatResponse:
         self.calls.append({"user_id": str(user_id), "task_id": task_id, "messages": messages})
+        is_rerank = bool(messages) and RERANK_TEMPLATE_MARKER in messages[0].get("content", "")
+        if is_rerank and self.rerank_error is not None:
+            raise self.rerank_error
         if self.error is not None:
             raise self.error
+        if is_rerank and self.rerank_content is not None:
+            return FakeChatResponse(content=self.rerank_content, total_tokens=self.rerank_tokens)
         return FakeChatResponse(content=self.content, total_tokens=self.total_tokens)
 
 
@@ -186,6 +202,8 @@ def test_no_materials_returns_explicit_no_basis_without_llm(tmp_path) -> None:
     assert payload["sources"] == []
     assert payload["stats"]["materials"] == 0
     assert payload["stats"]["llm_calls"] == 0
+    assert payload["stats"]["rerank_calls"] == 0
+    assert payload["stats"]["rerank_applied"] is False
     assert chat.calls == []  # 没有材料就不调模型
     assert materials.calls[0]["user_id"] == str(USER)
     assert materials.calls[0]["limit"] == 50
@@ -203,6 +221,8 @@ def test_no_hit_returns_explicit_no_basis_without_llm(tmp_path) -> None:
     assert "知识库里没有找到直接依据" in payload["answer"]
     assert payload["sources"] == []
     assert payload["stats"]["matched"] == 0
+    assert payload["stats"]["rerank_calls"] == 0
+    assert payload["stats"]["rerank_applied"] is False
     assert chat.calls == []
 
 
@@ -256,8 +276,9 @@ def test_context_contains_only_whitelisted_top5_fields(tmp_path) -> None:
         response = ask(client, "项目预算")
 
     assert response.status_code == 200
-    assert len(chat.calls) == 1
-    messages = chat.calls[0]["messages"]
+    # 6 条候选 > 5：先发一次 rerank（假客户端只会回作答 JSON，故回退），再作答 top5。
+    assert len(chat.calls) == 2
+    messages = chat.calls[-1]["messages"]
     assert "knowledge-base answerer" in messages[0]["content"]
     context = json.loads(messages[1]["content"])
     assert context["question"] == "项目预算"
@@ -269,7 +290,7 @@ def test_context_contains_only_whitelisted_top5_fields(tmp_path) -> None:
     # 全文/多余键一个都不能到模型：整个 user 消息里不出现 transcript 的正文
     assert "绝不能进上下文的全文" not in messages[1]["content"]
     assert "transcript" not in messages[1]["content"]
-    assert chat.calls[0]["task_id"] == context["materials"][0]["task_id"]
+    assert chat.calls[-1]["task_id"] == context["materials"][0]["task_id"]
 
 
 # ---------------------------------------------------------------- sources
@@ -320,6 +341,195 @@ def test_same_question_is_cached_and_skips_the_second_model_call(tmp_path) -> No
     assert second.json()["stats"]["cached"] is True
     assert second.json()["answer"] == first.json()["answer"]
     assert second.json()["sources"] == first.json()["sources"]
+
+
+# ---------------------------------------------------------------- P3b2 rerank
+
+
+def rerank_json(ids: list[int]) -> str:
+    return json.dumps({"task_ids": ids}, ensure_ascii=False)
+
+
+def matching_materials(count: int, *, summary: str = "项目预算与排期") -> list[dict[str, Any]]:
+    """同分材料：BM25 同分时按 task_id 升序（951 起），便于断言候选顺序。"""
+    return [
+        material(task_id, title=f"项目 {task_id}", summary=summary)
+        for task_id in range(951, 951 + count)
+    ]
+
+
+def selected_ids(chat: FakeChat) -> list[int]:
+    context = json.loads(chat.calls[-1]["messages"][1]["content"])
+    return [int(item["task_id"]) for item in context["materials"]]
+
+
+def test_rerank_reorders_candidates_and_reports_stats(tmp_path) -> None:
+    items = matching_materials(8)
+    items[0]["transcript"] = "绝不能进 rerank 的全文"
+    materials = FakeMaterials(items)
+    chat = FakeChat(
+        answer_json(
+            "已确认",
+            [{"task_id": 958, "quote": "项目预算"}, {"task_id": 955, "quote": "未入选的候选"}],
+        ),
+        rerank_content=rerank_json([958, 952, 951, 953, 954]),
+    )
+    with running_api(materials, chat) as client:
+        response = ask(client, "项目预算")
+
+    payload = response.json()
+    assert response.status_code == 200
+    assert payload["stats"]["rerank_calls"] == 1
+    assert payload["stats"]["rerank_applied"] is True
+    assert payload["stats"]["llm_calls"] == 2
+    assert payload["stats"]["total_tokens"] == 123 + 50
+    assert selected_ids(chat) == [958, 952, 951, 953, 954]
+    # sources 仍只认最终 top5：955 是候选但没入选 → 丢弃
+    assert payload["sources"] == [{"task_id": 958, "quote": "项目预算"}]
+
+    rerank_messages = chat.calls[0]["messages"]
+    assert RERANK_TEMPLATE_MARKER in rerank_messages[0]["content"]
+    rerank_payload = json.loads(rerank_messages[1]["content"])
+    assert rerank_payload["question"] == "项目预算"
+    assert [item["task_id"] for item in rerank_payload["candidates"]] == list(range(951, 959))
+    # rerank 只看结构化摘要，不读 transcript
+    assert "绝不能进 rerank 的全文" not in rerank_messages[1]["content"]
+    assert "transcript" not in rerank_messages[1]["content"]
+
+
+def test_rerank_filters_illegal_and_duplicate_ids(tmp_path) -> None:
+    materials = FakeMaterials(matching_materials(8))
+    chat = FakeChat(
+        answer_json("已确认", [{"task_id": 957, "quote": "项目预算"}]),
+        rerank_content=rerank_json([999, 957, 957, 952]),
+    )
+    with running_api(materials, chat) as client:
+        response = ask(client, "项目预算")
+
+    payload = response.json()
+    assert response.status_code == 200
+    assert payload["stats"]["rerank_applied"] is True
+    # 999 不是候选、957 重复：过滤后 957,952，再按 BM25 顺序补到 5 条
+    assert selected_ids(chat) == [957, 952, 951, 953, 954]
+    assert payload["sources"] == [{"task_id": 957, "quote": "项目预算"}]
+
+
+def test_rerank_pads_short_ranking_with_bm25_order(tmp_path) -> None:
+    materials = FakeMaterials(matching_materials(8))
+    chat = FakeChat(
+        answer_json("已确认", [{"task_id": 958, "quote": "项目预算"}]),
+        rerank_content=rerank_json([958, 952]),
+    )
+    with running_api(materials, chat) as client:
+        response = ask(client, "项目预算")
+
+    payload = response.json()
+    assert response.status_code == 200
+    assert payload["stats"]["rerank_applied"] is True
+    assert selected_ids(chat) == [958, 952, 951, 953, 954]
+
+
+def test_rerank_invalid_output_falls_back_to_bm25(tmp_path) -> None:
+    materials = FakeMaterials(matching_materials(8))
+    chat = FakeChat(answer_json("已确认", [{"task_id": 951, "quote": "项目预算"}]), rerank_content="这不是 JSON")
+    with running_api(materials, chat) as client:
+        response = ask(client, "项目预算")
+
+    payload = response.json()
+    assert response.status_code == 200
+    assert payload["stats"]["rerank_calls"] == 1
+    assert payload["stats"]["rerank_applied"] is False
+    assert payload["stats"]["llm_calls"] == 2
+    assert selected_ids(chat) == [951, 952, 953, 954, 955]
+
+
+def test_rerank_timeout_falls_back_to_bm25(tmp_path) -> None:
+    materials = FakeMaterials(matching_materials(8))
+    chat = FakeChat(
+        answer_json("已确认", [{"task_id": 951, "quote": "项目预算"}]),
+        rerank_error=ATimeoutError("rerank slow"),
+    )
+    with running_api(materials, chat) as client:
+        response = ask(client, "项目预算")
+
+    payload = response.json()
+    assert response.status_code == 200
+    assert payload["stats"]["rerank_calls"] == 1
+    assert payload["stats"]["rerank_applied"] is False
+    assert selected_ids(chat) == [951, 952, 953, 954, 955]
+
+
+def test_rerank_skipped_when_candidates_at_most_top_k(tmp_path) -> None:
+    materials = FakeMaterials(matching_materials(3))
+    chat = FakeChat(answer_json("已确认", [{"task_id": 951, "quote": "项目预算"}]))
+    with running_api(materials, chat) as client:
+        response = ask(client, "项目预算")
+
+    payload = response.json()
+    assert response.status_code == 200
+    assert len(chat.calls) == 1  # 只有作答调用，没有 rerank
+    assert payload["stats"]["rerank_calls"] == 0
+    assert payload["stats"]["rerank_applied"] is False
+    assert payload["stats"]["llm_calls"] == 1
+    assert selected_ids(chat) == [951, 952, 953]
+
+
+def test_cache_hit_does_not_add_rerank_calls(tmp_path) -> None:
+    materials = FakeMaterials(matching_materials(8))
+    chat = FakeChat(
+        answer_json("已确认", [{"task_id": 958, "quote": "项目预算"}]),
+        rerank_content=rerank_json([958, 952, 951, 953, 954]),
+    )
+    with running_api(materials, chat) as client:
+        first = ask(client, "项目预算")
+        second = ask(client, "项目预算")
+
+    assert first.status_code == second.status_code == 200
+    assert len(chat.calls) == 2  # 首次 rerank + 作答；第二次命中缓存
+    assert first.json()["stats"]["rerank_calls"] == 1
+    assert first.json()["stats"]["rerank_applied"] is True
+    assert second.json()["stats"]["cached"] is True
+    assert second.json()["stats"]["rerank_calls"] == 1
+    assert second.json()["stats"]["rerank_applied"] is True
+
+
+def test_rerank_digest_is_bounded(tmp_path) -> None:
+    items = matching_materials(6)
+    items[0]["title"] = "长标题" * 100
+    items[0]["summary"] = "项目预算" * 500
+    items[0]["keypoints"] = [
+        {"title": "要点" * 100, "detail": "细节" * 100} for _ in range(5)
+    ]
+    materials = FakeMaterials(items)
+    chat = FakeChat(
+        answer_json("已确认", [{"task_id": 951, "quote": "项目预算"}]),
+        rerank_content=rerank_json([951, 952, 953, 954, 955]),
+    )
+    with running_api(materials, chat) as client:
+        response = ask(client, "项目预算")
+
+    assert response.status_code == 200
+    rerank_payload = json.loads(chat.calls[0]["messages"][1]["content"])
+    digests = [item["digest"] for item in rerank_payload["candidates"]]
+    assert len(digests) == 6
+    assert all(0 < len(digest) <= 300 for digest in digests)
+
+
+def test_parse_rerank_ids_contract() -> None:
+    assert parse_rerank_ids("```json\n[958, 951, 999, 958]\n```", {951, 958}) == [958, 951]
+    assert parse_rerank_ids(json.dumps({"task_ids": [1, 2, 3, 4, 5, 6]}), set(range(1, 7))) == [
+        1,
+        2,
+        3,
+        4,
+        5,
+    ]
+    with pytest.raises(RerankError):
+        parse_rerank_ids('{"task_ids": [999]}', {951})
+    with pytest.raises(RerankError):
+        parse_rerank_ids('{"ids": []}', {951})
+    with pytest.raises(RerankError):
+        parse_rerank_ids("这不是 JSON", {951})
 
 
 # ---------------------------------------------------------------- 错误码 / 鉴权
@@ -484,6 +694,7 @@ def test_knowledge_path_never_writes_candidates_or_todos() -> None:
         REPO_ROOT / "app" / "knowledge" / "answer.py",
         REPO_ROOT / "app" / "knowledge" / "context.py",
         REPO_ROOT / "app" / "knowledge" / "prompts.py",
+        REPO_ROOT / "app" / "knowledge" / "rerank.py",
         REPO_ROOT / "app" / "knowledge" / "service.py",
         REPO_ROOT / "app" / "retrieval" / "materials.py",
     ]
