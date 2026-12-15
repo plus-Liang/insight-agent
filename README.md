@@ -17,6 +17,7 @@ app/
   api/          P6-Agent 页 HTTP 层：sessions 三端点、服务间鉴权、{code,message} 错误体
   tools/        工具：material / siblings / retrieval / actions / usage（MCP 复用同一层）
   retrieval/    P6-C1 BM25 内存索引 + A materials 客户端（不索引 transcript）
+  knowledge/    P3b 知识库问答：BM25 + 本地向量混合候选 → LLM rerank → 只依据 top5 作答
   mcp_server.py 最小 stdio MCP：3 个只读工具，无写工具
   mcp.py        python -m app.mcp 入口薄壳
   deliver.py    候选行动项交付（只投 /internal/agent/candidates，不写 todos）
@@ -165,6 +166,33 @@ python -m app.deliver --task 9 --session <session_id> --user 1
 - 错误显式且不重试：超时 → `ATimeoutError`；401/403 → `AAuthError`；其它 4xx/5xx/坏 JSON →
   `AClientError` / `ABadResponseError`；异常文本不含 token/正文。
 
+## 知识库问答（P3b / P3b3）
+
+```powershell
+# B 内网接口（只给 A 调，不暴露浏览器）：POST /api/v1/knowledge/ask
+# 公开入口是 A 的 POST /api/v1/agent/knowledge/ask
+```
+
+链路：A 的最近 50 条 DONE 材料 → BM25 打分 + 本地 embedding cosine 各 0.5（BM25 先归一化到 0..1）
+混合取 top 20 候选 →（候选 >5 时）LLM rerank top 5 → 只把这 5 条的 summary/keypoints/todos/snippets
+交给模型作答 → `sources` 只含 `task_id/quote`，**不读 transcript、不返回全文**。
+
+- **本地 embedding（P3b3）**：`bge-small-zh-v1.5`（ONNX；`last_hidden_state` 的 CLS + L2 归一化，
+  `max_length=512`，批量推理），`onnxruntime` + `tokenizers` 在本机 CPU 上跑，不联网、不调 A、
+  **不建向量库**、不持久化。
+- **模型不在仓库/镜像里**：宿主需准备 `D:\new\models\bge-small-zh-v1.5\{model.onnx,tokenizer.json}`
+  （约 95MB）；compose 用 `${LOCAL_EMBED_MODEL_DIR:-../models}:/models:ro` 只读挂载。目录缺失、
+  加载失败或推理异常 → **自动回退纯 BM25**（`stats.embedding_used=false`），不阻塞启动、不报错。
+- 进程内 LRU 缓存文本向量（≤512 条）：同一批候选材料第二次提问只需编码问题本身
+  （本机实测 51 条文本冷启动 0.66s，候选全命中 0.003s）。
+- 零 BM25 命中的候选要 `cosine ≥ 0.45` 才允许进入候选池：明显无关的问题仍直接回
+  「知识库里没有找到直接依据」并**不调模型**，保住既有成本约定。0.45 取自本机实测
+  （3 问题 × 12 材料：相关 0.482–0.622、无关 ≤0.430；更高会挡掉「发货慢→交付延迟」这种
+  0.482 的合法命中）。它只是**成本闸门**，不是相关性分类器：判错最多多一次 LLM 调用，
+  答案仍只依据材料、`sources` 仍只认入选材料。
+- `stats` 增 `embedding_used`（向量是否参与本次排序）与 `embedding_cached`（本次命中向量缓存的
+  文本条数）；同用户同问题仍走答案级幂等缓存（命中时不重复检索、不再跑向量推理）。
+
 ## 默认不启动
 
 本仓所有服务都声明了 `profiles: ["agent"]`，因此：
@@ -185,6 +213,8 @@ docker compose --profile agent config --services   # 输出含 agent
 | `AGENT_INTERNAL_TOKEN` | 空 | 服务间 token，与 A 的 `.env` 同值；**不入库、不进日志、不进镜像** |
 | `AGENT_DB_PATH` | `./data/agent.db` | 只存运行元数据的 SQLite；compose 挂 `agentdata` 卷到 `/app/data` |
 | `AGENT_RETRIEVAL_ENABLED` | `true` | P6-C2 同场景 BM25 检索开关；`false` 时回退 `list_siblings` |
+| `LOCAL_EMBED_MODEL_PATH` | `/models/bge-small-zh-v1.5` | P3b3 本地 embedding 模型目录；模型缺失/加载失败自动回退纯 BM25 |
+| `LOCAL_EMBED_MODEL_DIR` | `../models` | 仅 compose：宿主模型父目录，只读挂到容器 `/models`（模型不进镜像） |
 | `A_NETWORK` | `meeting-notes_default` | B 接入的 A compose 外部网络名（`external: true`） |
 | `GIT_SHA` | `dev` | 构建镜像时注入，`/version` 返回的 commit |
 | `AGENT_PORT` | 固定 `8090` | 仅容器内端口；宿主映射固定为 `127.0.0.1:8090`（不开放到公网） |
@@ -202,7 +232,7 @@ python -m py_compile app/*.py app/tools/*.py
 python -m app.mcp --list
 ```
 
-测试不依赖 Docker：health/version、配置缺 token 的明确错误、日志 JSON 与 token 脱敏、httpx 客户端 base_url/token 头、compose/Dockerfile 静态断言、C4 的状态机/幂等/SQLite 三表/CLI 正反例/`agent.cli` 别名，以及 C5 的工具单测（fake A / httpx MockTransport）、两条同 scene 任务的跨材料带入、已完成 todo 不带、`source_task_id`、工具超时 → 会话 failed、MCP `--list` 3 个只读工具、`tools/call` 只读与无 DB 残留。P6-Agent 页新增：sessions 三端点的鉴权/校验/幂等/轮询/隔离、重试与 `attempt` 迁移、并发 429、runner 崩溃兜底、预检错误码保真，以及"请求链不写回 candidates/todos"的静态守卫（共 361 条）。
+测试不依赖 Docker：health/version、配置缺 token 的明确错误、日志 JSON 与 token 脱敏、httpx 客户端 base_url/token 头、compose/Dockerfile 静态断言、C4 的状态机/幂等/SQLite 三表/CLI 正反例/`agent.cli` 别名，以及 C5 的工具单测（fake A / httpx MockTransport）、两条同 scene 任务的跨材料带入、已完成 todo 不带、`source_task_id`、工具超时 → 会话 failed、MCP `--list` 3 个只读工具、`tools/call` 只读与无 DB 残留。P6-Agent 页新增：sessions 三端点的鉴权/校验/幂等/轮询/隔离、重试与 `attempt` 迁移、并发 429、runner 崩溃兜底、预检错误码保真，以及"请求链不写回 candidates/todos"的静态守卫、P3b 知识库（BM25/rerank/缓存/错误码）与 P3b3 本地 embedding（融合排序、模型缺失回退、向量 LRU 缓存、真实模型语义，共 455 条）。
 
 ## 构建镜像
 
@@ -222,4 +252,4 @@ docker build -t insight-agent:test .
 
 ## 不在本卡范围
 
-A 侧待办的最终写回动作（C6 只交付候选；是否写入由用户在 A 详情页人工勾选）、评测集与阈值（C7）、向量库/全文索引（P6）。B **不直连模型、不读 A 数据库**：编排与 MCP 的 LLM 调用全部经 A 的 internal 代理；MCP 不暴露任何写工具，`app/deliver.py` 也只投候选、不写 todos。
+A 侧待办的最终写回动作（C6 只交付候选；是否写入由用户在 A 详情页人工勾选）、评测集与阈值（C7）、独立向量库/全文索引（P6；P3b3 的本地 embedding 只在进程内参与排序，不建库、不持久化）。B **不直连模型、不读 A 数据库**：编排与 MCP 的 LLM 调用全部经 A 的 internal 代理；MCP 不暴露任何写工具，`app/deliver.py` 也只投候选、不写 todos。

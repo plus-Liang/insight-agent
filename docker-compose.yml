@@ -23,8 +23,13 @@ services:
       AGENT_DB_PATH: ${AGENT_DB_PATH:-./data/agent.db}
       # P6-C2 检索开关；false 时回退 list_siblings
       AGENT_RETRIEVAL_ENABLED: ${AGENT_RETRIEVAL_ENABLED:-true}
+      # P3b3 本地 embedding 模型目录；宿主需先准备 bge-small-zh-v1.5（95MB，不进仓库/镜像）。
+      # 目录缺失时知识库自动回退纯 BM25（不阻塞启动、不报错）。
+      LOCAL_EMBED_MODEL_PATH: /models/bge-small-zh-v1.5
     volumes:
       - agentdata:/app/data
+      # 只读挂宿主模型目录（默认 ../models）；模型文件永不进镜像/仓库
+      - ${LOCAL_EMBED_MODEL_DIR:-../../models}:/models:ro
     ports:
       # 只绑本机回环，绝不暴露到公网
       - "127.0.0.1:8090:8090"

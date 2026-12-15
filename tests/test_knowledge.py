@@ -693,6 +693,8 @@ def test_knowledge_path_never_writes_candidates_or_todos() -> None:
         REPO_ROOT / "app" / "knowledge" / "__init__.py",
         REPO_ROOT / "app" / "knowledge" / "answer.py",
         REPO_ROOT / "app" / "knowledge" / "context.py",
+        REPO_ROOT / "app" / "knowledge" / "hybrid.py",
+        REPO_ROOT / "app" / "knowledge" / "local_embed.py",
         REPO_ROOT / "app" / "knowledge" / "prompts.py",
         REPO_ROOT / "app" / "knowledge" / "rerank.py",
         REPO_ROOT / "app" / "knowledge" / "service.py",

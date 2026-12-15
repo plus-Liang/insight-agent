@@ -1,22 +1,26 @@
-"""P3b 知识库问答服务：全量 DONE 材料 BM25 → rerank → top 5 → 只依据这 5 条回答。
+"""P3b 知识库问答服务：全量 DONE 材料 BM25（+P3b3 本地向量混合）→ rerank → top 5 → 只依据这 5 条回答。
 
 数据流（写死）：
 
 1. 拉 A 的 ``GET /api/v1/internal/agent/materials/recent?limit=50``（当前用户、DONE、未删）；
-2. 用现有 :class:`app.retrieval.index.MaterialIndex`（BM25）取 top 20 候选；无材料/无命中 →
-   **不调模型**，直接回固定文案「知识库里没有找到直接依据」；
+2. 用现有 :class:`app.retrieval.index.MaterialIndex`（BM25）给这 50 条打分；
+   P3b3 再叠加本地 embedding：``score = 0.5*归一化 BM25 + 0.5*cosine``，取 top 20 候选
+   （:func:`app.knowledge.hybrid.hybrid_rank`；模型不可用时**完全回退** BM25 top 20，
+   行为与 P3b2 一致）；无材料/无任何候选 → **不调模型**，直接回固定文案「知识库里没有找到直接依据」；
 3. P3b2：候选 **多于 5 条**时用现有 LLM 做一次 rerank（问题 + 每条 ≤300 字结构化摘要），
-   模型输出候选内 top5 的 ``task_id`` 顺序；非法 id / 重复由解析层过滤、不足 5 条用 BM25
-   顺序补齐、非法 JSON / 超时 / 失败整段回退 BM25 top5。候选 ≤5 条时顺序不影响最终 top5，
+   模型输出候选内 top5 的 ``task_id`` 顺序；非法 id / 重复由解析层过滤、不足 5 条用候选顺序
+   补齐、非法 JSON / 超时 / 失败整段回退候选 top5。候选 ≤5 条时顺序不影响最终 top5，
    跳过 rerank 省一次模型调用（``stats.rerank_calls=0``）；
 4. 只把最终 top 5 的 summary/keypoints/todos/snippets（+title 标签）拼成上下文，经 A 的
    ``/api/v1/internal/agent/chat`` 调用模型；``sources`` 只含 ``task_id/quote``，
    **不读 transcript、不返回全文**；
 5. 同用户同问题在**进程内**做幂等缓存（LRU ≤256 条，键含用户 + 问题指纹 + 口径版本），
    第二次不再调模型、也不重复计 rerank（``stats.cached=true``）；缓存只在内存里，不落库、
-   不碰 session 表。
+   不碰 session 表。``stats`` 另有 ``embedding_used`` / ``embedding_cached``（向量是否参与、
+   本次命中进程内向量缓存的文本条数）。
 
-边界：不写回、不调 candidates/todos、不建 session、不占会话并发闸；不引入向量/embedding。
+边界：不写回、不调 candidates/todos、不建 session、不占会话并发闸；向量只在进程内参与排序，
+不建向量库、不持久化、不读 transcript。
 """
 
 from __future__ import annotations
@@ -40,6 +44,8 @@ from app.a_client import (
 from app.config import ConfigError, get_settings, require_a_base_url, require_internal_token
 from app.knowledge.answer import KnowledgeAnswerError, parse_knowledge_answer
 from app.knowledge.context import build_knowledge_context
+from app.knowledge.hybrid import hybrid_rank
+from app.knowledge.local_embed import LocalEmbedder
 from app.knowledge.prompts import build_knowledge_messages
 from app.knowledge.rerank import (
     MAX_CANDIDATES,
@@ -80,7 +86,8 @@ TOP_K = RERANK_TOP_K
 RERANK_MIN_CANDIDATES = TOP_K + 1
 #: 缓存键带版本：提示词/口径升级后旧答案自动失效（不需要迁移脚本）。
 #: P3b2 加入 rerank，结果口径变了，版本一起升到 knowledge-v2。
-CACHE_VERSION = "knowledge-v2"
+#: P3b3 加入本地向量混合排序，候选顺序可能变化 → 升到 knowledge-v3。
+CACHE_VERSION = "knowledge-v3"
 
 NO_MATERIAL_ANSWER = "知识库里没有找到直接依据：还没有已完成的材料。"
 NO_BASIS_ANSWER = (
@@ -112,10 +119,13 @@ class KnowledgeService:
         *,
         materials_factory: Callable[[], Any],
         chat_factory: Callable[[], Any],
+        embedder: Any | None = None,
         cache_max: int = CACHE_MAX,
     ) -> None:
         self._materials_factory = materials_factory
         self._chat_factory = chat_factory
+        #: P3b3 本地 embedding；None（或模型不可用）时完全回退纯 BM25。
+        self._embedder = embedder
         self._cache: OrderedDict[tuple[str, str], dict[str, Any]] = OrderedDict()
         self._cache_lock = Lock()
         self._cache_max = max(1, int(cache_max))
@@ -146,15 +156,27 @@ class KnowledgeService:
         if not items:
             return self._plain(NO_MATERIAL_ANSWER, materials=0)
 
-        by_id = {int(item["task_id"]): item for item in items}
-        hits = MaterialIndex().build(items).search(text, limit=CANDIDATE_LIMIT)
-        candidates = [by_id[hit.task_id] for hit in hits if hit.task_id in by_id]
+        # BM25 给全池打分；P3b3 向量混合后取 top20（模型不可用时 hybrid_rank 原样回退 BM25 顺序）。
+        hits = MaterialIndex().build(items).search(text, limit=max(len(items), CANDIDATE_LIMIT))
+        hybrid = hybrid_rank(
+            question=text, items=items, hits=hits, embedder=self._embedder
+        )
+        candidates = hybrid.candidates[:CANDIDATE_LIMIT]
         if not candidates:
             logger.info(
                 "knowledge_no_hit",
-                extra={"user_id": user_id, "materials": len(items)},
+                extra={
+                    "user_id": user_id,
+                    "materials": len(items),
+                    "embedding_used": hybrid.embedding_used,
+                },
             )
-            return self._plain(NO_BASIS_ANSWER, materials=len(items))
+            return self._plain(
+                NO_BASIS_ANSWER,
+                materials=len(items),
+                embedding_used=hybrid.embedding_used,
+                embedding_cached=hybrid.embedding_cached,
+            )
 
         selected, rerank = self._select(user_id, text, candidates)
 
@@ -181,6 +203,8 @@ class KnowledgeService:
                 "llm_calls": 1 + rerank.calls,
                 "rerank_calls": rerank.calls,
                 "rerank_applied": rerank.applied,
+                "embedding_used": hybrid.embedding_used,
+                "embedding_cached": hybrid.embedding_cached,
                 "total_tokens": max(0, int(response.total_tokens)) + rerank.tokens,
                 "cached": False,
             },
@@ -195,6 +219,8 @@ class KnowledgeService:
                 "sources": len(sources),
                 "rerank_calls": rerank.calls,
                 "rerank_applied": rerank.applied,
+                "embedding_used": hybrid.embedding_used,
+                "embedding_cached": hybrid.embedding_cached,
                 "total_tokens": payload["stats"]["total_tokens"],
             },
         )
@@ -272,7 +298,13 @@ class KnowledgeService:
                 self._cache.popitem(last=False)
 
     @staticmethod
-    def _plain(answer: str, *, materials: int) -> dict[str, Any]:
+    def _plain(
+        answer: str,
+        *,
+        materials: int,
+        embedding_used: bool = False,
+        embedding_cached: int = 0,
+    ) -> dict[str, Any]:
         """无材料/无命中：如实说没有依据，不调模型、不编 sources。"""
         return {
             "answer": answer,
@@ -284,6 +316,8 @@ class KnowledgeService:
                 "llm_calls": 0,
                 "rerank_calls": 0,
                 "rerank_applied": False,
+                "embedding_used": bool(embedding_used),
+                "embedding_cached": max(0, int(embedding_cached)),
                 "total_tokens": 0,
                 "cached": False,
             },
@@ -344,6 +378,8 @@ def build_default_knowledge_service() -> KnowledgeService:
     return KnowledgeService(
         materials_factory=materials_factory,
         chat_factory=chat_factory,
+        # 懒加载：模型目录缺失/加载失败时 embed 返回 None，知识库自动回退纯 BM25。
+        embedder=LocalEmbedder(),
     )
 
 

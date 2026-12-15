@@ -23,6 +23,7 @@ def _clear_env(monkeypatch) -> None:
         "AGENT_INTERNAL_TOKEN",
         "AGENT_DB_PATH",
         "AGENT_RETRIEVAL_ENABLED",
+        "LOCAL_EMBED_MODEL_PATH",
     ):
         monkeypatch.delenv(key, raising=False)
 
@@ -34,11 +35,17 @@ def test_defaults_when_env_missing(monkeypatch) -> None:
     assert settings.agent_internal_token.get_secret_value() == ""
     assert settings.agent_db_path == "./data/agent.db"
     assert settings.agent_retrieval_enabled is True  # P6-C2 默认开
+    assert settings.local_embed_model_path == "/models/bge-small-zh-v1.5"  # P3b3 默认
 
 
 def test_retrieval_can_be_disabled_by_env(monkeypatch) -> None:
     monkeypatch.setenv("AGENT_RETRIEVAL_ENABLED", "false")
     assert get_settings().agent_retrieval_enabled is False
+
+
+def test_local_embed_model_path_is_configurable(monkeypatch) -> None:
+    monkeypatch.setenv("LOCAL_EMBED_MODEL_PATH", "/opt/models/bge-small-zh-v1.5")
+    assert get_settings().local_embed_model_path == "/opt/models/bge-small-zh-v1.5"
 
 
 def test_env_is_read(monkeypatch) -> None:
