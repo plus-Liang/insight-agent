@@ -375,11 +375,13 @@ def build_default_knowledge_service() -> KnowledgeService:
     def chat_factory() -> Any:
         return AInternalClient(require_a_base_url(settings), require_internal_token(settings))
 
+    embedder = LocalEmbedder()
+    # 启动预热模型；目录缺失/加载失败时 prewarm 返回 False，知识库仍回退纯 BM25。
+    embedder.prewarm()
     return KnowledgeService(
         materials_factory=materials_factory,
         chat_factory=chat_factory,
-        # 懒加载：模型目录缺失/加载失败时 embed 返回 None，知识库自动回退纯 BM25。
-        embedder=LocalEmbedder(),
+        embedder=embedder,
     )
 
 

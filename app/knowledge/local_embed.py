@@ -84,6 +84,10 @@ class LocalEmbedder:
         """session/tokenizer 是否已成功加载。"""
         return self._ready
 
+    def prewarm(self) -> bool:
+        """进程启动时预加载模型，避免第一个用户承担 95MB 模型加载。"""
+        return self._ensure_ready()
+
     @property
     def cache_hit_count(self) -> int:
         """进程内向量缓存累计命中次数（stats.embedding_cached 用相邻两次快照差）。"""
