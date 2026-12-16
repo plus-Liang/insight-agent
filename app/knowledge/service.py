@@ -25,6 +25,8 @@
 
 from __future__ import annotations
 
+import os
+
 import hashlib
 from collections import OrderedDict
 from dataclasses import dataclass
@@ -87,7 +89,7 @@ RERANK_MIN_CANDIDATES = TOP_K + 1
 #: 缓存键带版本：提示词/口径升级后旧答案自动失效（不需要迁移脚本）。
 #: P3b2 加入 rerank，结果口径变了，版本一起升到 knowledge-v2。
 #: P3b3 加入本地向量混合排序，候选顺序可能变化 → 升到 knowledge-v3。
-CACHE_VERSION = "knowledge-v3"
+CACHE_VERSION = "knowledge-v4"
 
 NO_MATERIAL_ANSWER = "知识库里没有找到直接依据：还没有已完成的材料。"
 NO_BASIS_ANSWER = (
@@ -178,7 +180,8 @@ class KnowledgeService:
                 embedding_cached=hybrid.embedding_cached,
             )
 
-        selected, rerank = self._select(user_id, text, candidates)
+        skip_rerank = hybrid.embedding_used and os.environ.get("KNOWLEDGE_SKIP_RERANK_WITH_EMBEDDING", "0") == "1"
+        selected, rerank = self._select(user_id, text, candidates, skip_rerank=skip_rerank)
 
         context = build_knowledge_context(selected, text)
         response = self._chat(user_id, selected[0]["task_id"], build_knowledge_messages(context))
@@ -229,11 +232,11 @@ class KnowledgeService:
     # ---------------- internals ----------------
 
     def _select(
-        self, user_id: int, question: str, candidates: list[dict[str, Any]]
+        self, user_id: int, question: str, candidates: list[dict[str, Any]], *, skip_rerank: bool = False
     ) -> tuple[list[dict[str, Any]], _RerankOutcome]:
         """BM25 候选 → 最终 top5：rerank 最多一次，任何失败都回退 BM25 顺序。"""
         base = candidates[:TOP_K]
-        if len(candidates) < RERANK_MIN_CANDIDATES:
+        if skip_rerank or len(candidates) < RERANK_MIN_CANDIDATES:
             return base, _RerankOutcome()
 
         candidate_ids = [int(item["task_id"]) for item in candidates]
