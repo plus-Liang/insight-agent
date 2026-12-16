@@ -466,6 +466,7 @@ def build_config(argv: Sequence[str] | None = None) -> RunConfig:
             mode=b_mode,
             image=args.b_image,
             a_container=args.a_container,
+            host_a_base_url=args.a_base_url.rstrip("/"),
             timeout_s=args.b_timeout,
             user_id=str(args.user),
             fake_a=args.b_fake_a,
