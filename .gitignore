@@ -12,4 +12,7 @@ data/
 *.sqlite3
 .idea/
 .vscode/
-*.log
+*.logreports/
+pytest-of-ljh/
+tmp_*.txt
+p5.env
