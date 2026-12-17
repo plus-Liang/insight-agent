@@ -117,6 +117,7 @@ def build_command(
     config: BCliConfig,
     materials: list[int] | None = None,
     question: str | None = None,
+    conversation_id: str | None = None,
 ) -> tuple[list[str], dict[str, str]]:
     """返回 ``(argv, env)``；docker 模式 token 只从客户端环境继承，不进 argv。"""
     if config.mode not in ("docker", "host"):
@@ -127,6 +128,8 @@ def build_command(
         if materials and question
         else []
     )
+    if conversation_id:
+        multi_args = multi_args + ["--conversation-id", conversation_id]
     run_args = [
         "run",
         "--task",
@@ -180,9 +183,10 @@ def run_b(
     config: BCliConfig,
     materials: list[int] | None = None,
     question: str | None = None,
+    conversation_id: str | None = None,
 ) -> BResult:
     """跑一次 B 会话；子进程失败/超时都返回结构体，由调用方记为样本失败。"""
-    argv, env = build_command(task_id, goal, config, materials, question)
+    argv, env = build_command(task_id, goal, config, materials, question, conversation_id)
     started = time.perf_counter()
     try:
         completed = subprocess.run(

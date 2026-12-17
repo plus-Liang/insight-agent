@@ -176,9 +176,16 @@ def _run_multi(orchestrator: Orchestrator, args: argparse.Namespace):
     store = orchestrator.store
     store.init()
     session_id = uuid.uuid4().hex
-    store.create_session(
-        session_id, str(args.user), material_key(ids, question), GOAL_ASK
-    )
+    key = material_key(ids, question)
+    _, created = store.create_session(session_id, str(args.user), key, GOAL_ASK)
+    if not created:
+        # 同一材料 + 同一问题重复问：复用已有会话（幂等），不再新建
+        existing = store.find_by_key(str(args.user), key, GOAL_ASK)
+        if existing is None:  # pragma: no cover - 插入被忽略但查不到，属存储异常
+            raise ConfigError("会话创建失败")
+        if args.conversation_id:
+            store.set_meta(existing["id"], "conversation_id", str(args.conversation_id))
+        return orchestrator.execute_session(existing["id"])
     if args.conversation_id:
         store.set_meta(session_id, "conversation_id", str(args.conversation_id))
     store.set_meta(session_id, "question", question)
