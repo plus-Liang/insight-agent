@@ -255,6 +255,7 @@ class MaterialsClient:
         user_id: str | int,
         limit: int = RECENT_DEFAULT_LIMIT,
         q: str | None = None,
+        offset: int = 0,
     ) -> list[dict[str, Any]]:
         """P3b：拉当前用户最近 N 条 DONE 材料（可选关键词过滤；已裁剪、无 transcript）。
 
@@ -269,6 +270,9 @@ class MaterialsClient:
             raise AClientError("limit must be an integer") from None
         safe_limit = max(1, min(RECENT_MAX_LIMIT, safe_limit))
         params: dict[str, Any] = {"limit": safe_limit}
+        safe_offset = max(0, int(offset or 0))
+        if safe_offset:
+            params["offset"] = safe_offset
         keyword = _text(q)
         if keyword:
             params["q"] = keyword

@@ -9,6 +9,8 @@ report_usage）的构建、单步计时/落库/异常映射，以及各工具步
 
 from __future__ import annotations
 
+import json
+import re
 from typing import Any, Callable
 
 from app.a_client import AClientError
@@ -157,16 +159,47 @@ class StepExecutionMixin:
         client = getattr(self, "materials_client", None)
         if client is None:
             raise ToolFailureError("materials client unavailable")
-        items = client.get_recent(user_id=ctx.user_id, limit=50)
+        items = self._fetch_all_materials(client, ctx.user_id)
         if not items:
-            raise ToolFailureError("no materials available")
+            self._mark_no_materials(ctx)
+            return StepOutcome()
         index = MaterialIndex()
         index.build(items)
-        ids = [str(hit.task_id) for hit in index.search(ctx.question, limit=3)]
+        by_id = {str(item.get("task_id")): item for item in items}
+        question_grams = self._query_grams(ctx.question)
+
+        def matched_ids(hits: list[Any]) -> list[str]:
+            candidates = []
+            for hit in hits:
+                item = by_id.get(str(hit.task_id))
+                if item is not None:
+                    candidates.append(item)
+            if not candidates:
+                return []
+            selected = self._select_relevant(ctx, candidates)
+            if selected is not None:
+                return selected  # [] 表示"判定为都不相关"，不再兜底
+            # 判定失败（None）时的确定性兜底（至少 2 个问题 2-gram 命中）
+            return [
+                str(item.get("task_id")) for item in candidates
+                if self._material_matches(question_grams, item)
+            ][:3]
+
+        ids: list[str] = []
+        # D-382：用户选的材料只作"提示"——先在这几条里检索，无命中再全库
+        if ctx.hint_material_ids:
+            hint_set = {str(value) for value in ctx.hint_material_ids}
+            hint_items = [item for item in items if str(item.get("task_id")) in hint_set]
+            if hint_items:
+                hint_index = MaterialIndex()
+                hint_index.build(hint_items)
+                ids = matched_ids(hint_index.search(ctx.question, limit=8))
         if not ids:
-            ids = [str(item.get("task_id")) for item in items[:5] if item.get("task_id")]
+            ids = matched_ids(index.search(ctx.question, limit=8))
         if not ids:
-            raise ToolFailureError("no materials available")
+            # R2：不再用"最近 N 份"兜底，明确说没找到
+            self._mark_no_materials(ctx)
+            return StepOutcome()
         ctx.material_ids = ids
         # 自动检索会话没有"当前任务"锚点：用命中的第一条材料当锚点（回答工具的 task_id）
         ctx.task_id = ids[0]
@@ -175,8 +208,103 @@ class StepExecutionMixin:
         )
         return StepOutcome()
 
+    def _fetch_all_materials(self, client: Any, user_id: str) -> list[dict[str, Any]]:
+        """分页拉取当前用户全部 DONE 材料（每页 50，上限 500 份）。"""
+        collected: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        offset = 0
+        for _ in range(10):
+            page = client.get_recent(user_id=user_id, limit=50, offset=offset)
+            if not page:
+                break
+            for item in page:
+                key = str(item.get("task_id"))
+                if key not in seen:
+                    seen.add(key)
+                    collected.append(item)
+            if len(page) < 50:
+                break
+            offset += 50
+        return collected
+
+    def _select_relevant(
+        self, ctx: RunContext, candidates: list[dict[str, Any]]
+    ) -> list[str] | None:
+        """D-382：用一次小模型调用判断"候选里哪些真的相关"；失败返回空走确定性兜底。"""
+        client = getattr(getattr(self, "extract_actions_tool", None), "_client", None)
+        if client is None or not candidates:
+            return None
+        lines = []
+        for item in candidates[:8]:
+            title = str(item.get("title") or "")[:40]
+            summary = str(item.get("summary") or "")[:120]
+            lines.append(f"[{item.get('task_id')}] {title}｜{summary}")
+        prompt = (
+            "判断下面哪些候选材料真的和用户问题相关。保留标准：材料讲的就是问题所指的对象/主题"
+            "（即使没直接给出答案也算相关）；只是字面相似、讲别的事情的一律不要。\n"
+            f"用户问题：{ctx.question}\n\n候选材料：\n" + "\n".join(lines) +
+            "\n\n只输出 JSON：{\"ids\": [相关材料 id] }；没有相关材料就输出 {\"ids\": []}。"
+        )
+        try:
+            reply = client.chat(
+                user_id=ctx.user_id,
+                task_id=candidates[0].get("task_id"),
+                messages=[{"role": "user", "content": prompt}],
+                max_tokens=1500,
+                temperature=0.0,
+            )
+            text = str(getattr(reply, "content", "") or "")
+            if not text.strip():
+                return None
+            start, end = text.find("{"), text.rfind("}")
+            payload = json.loads(text[start:end + 1]) if start >= 0 and end > start else {}
+            allowed = {str(item.get("task_id")) for item in candidates}
+            ids = [str(value) for value in (payload.get("ids") or []) if str(value) in allowed]
+            return ids[:3]
+        except Exception as exc:  # 相关性判定失败：退回确定性闸（记录类型便于排查）
+            self.log.warning(
+                "relevance_gate_failed",
+                extra={"session_id": ctx.session_id, "error": type(exc).__name__},
+            )
+            return None
+
+    def _mark_no_materials(self, ctx: RunContext) -> None:
+        """无命中：不调模型，直接给"没找到"的回答（不带来源、不编内容）。"""
+        ctx.material_ids = []
+        ctx.materials = []
+        ctx.artifact = {
+            "summary": "没有找到与这个问题相关的材料。可以换个说法，或在输入框里选 1–5 份材料再问。",
+            "action_items": [],
+            "notes": [],
+            "sources": [],
+        }
+
+    @staticmethod
+    def _query_grams(question: str) -> set[str]:
+        grams: set[str] = set()
+        for run in re.findall(r"[\u4e00-\u9fa5]+", question or ""):
+            for index in range(len(run) - 1):
+                grams.add(run[index:index + 2])
+        return grams
+
+    @staticmethod
+    def _material_matches(question_grams: set[str], item: dict[str, Any]) -> bool:
+        """确定性相关性闸：材料的标题/摘要/要点/待办里至少命中 2 个问题 2-gram。"""
+        parts = [str(item.get("title") or ""), str(item.get("summary") or "")]
+        for keypoint in item.get("keypoints") or []:
+            if isinstance(keypoint, dict):
+                parts.append(str(keypoint.get("title") or ""))
+                parts.append(str(keypoint.get("detail") or ""))
+        for todo in item.get("todos") or []:
+            if isinstance(todo, dict):
+                parts.append(str(todo.get("action") or ""))
+        text = "".join(parts)
+        return sum(1 for gram in question_grams if gram in text) >= 2
+
     def _step_load_materials(self, ctx: RunContext) -> StepOutcome:
         """多选：逐条读材料元数据 + 结构化结果（A 的 result 端点本身不含 transcript）。"""
+        if ctx.artifact is not None:  # 检索无命中：跳过材料读取
+            return StepOutcome()
         materials: list[dict[str, Any]] = []
         for task_id in ctx.material_ids:
             material = self.get_material_tool.run(task_id, ctx.user_id)
@@ -196,6 +324,8 @@ class StepExecutionMixin:
         return StepOutcome()
 
     def _step_answer_question(self, ctx: RunContext) -> StepOutcome:
+        if ctx.artifact is not None:  # 检索无命中：直接返回"没找到"的产物
+            return StepOutcome()
         try:
             result = self.answer_question_tool.run(
                 ctx.materials,

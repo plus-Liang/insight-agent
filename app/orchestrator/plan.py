@@ -42,6 +42,8 @@ class RunContext:
     materials: list[dict[str, Any]] = field(default_factory=list)
     #: D-376 会话短记忆：最近 ≤8 轮（问题/答摘要/行动项/材料 id），有界、不含正文。
     history: list[dict[str, Any]] = field(default_factory=list)
+    #: D-382 自动检索的"提示材料"：用户选的材料优先检索，无命中再全库。
+    hint_material_ids: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

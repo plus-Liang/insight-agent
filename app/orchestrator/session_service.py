@@ -195,12 +195,14 @@ class SessionService:
         return payload, 202
 
     def start_auto(
-        self, *, user_id: int, question: str, conversation_id: str | None = None
+        self, *, user_id: int, question: str, conversation_id: str | None = None,
+        material_ids: list[int] | None = None,
     ) -> tuple[dict[str, Any], int]:
         """D-381：用户不选材料 → 建 goal=ask 会话，执行时自动检索候选材料。"""
         text = self._normalize_question(question)
+        hints = self._normalize_material_ids(material_ids) if material_ids else []
         self.store.init()
-        key = auto_key(text)
+        key = auto_key(text, hints)
         with self._lock:
             existing = self.store.latest_by_key(str(user_id), key, GOAL_ASK)
             if existing is not None:
@@ -213,6 +215,10 @@ class SessionService:
                 latest = self.store.latest_by_key(str(user_id), key, GOAL_ASK)
                 return build_payload(self.store, latest or session, reused=True), 202
             self.store.set_meta(session_id, "question", text)
+            if hints:
+                self.store.set_meta(
+                    session_id, "hint_material_ids", json.dumps([str(v) for v in hints])
+                )
             if conversation_id:
                 self.store.set_meta(session_id, "conversation_id", str(conversation_id))
             payload = build_payload(self.store, session, reused=False)

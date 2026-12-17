@@ -313,6 +313,10 @@ def _source_task_ids(material_ids: list[int], artifact: dict[str, Any] | None) -
     """``material_ids ∪ action_items[].source_task_id``（纯数字才收，去重升序）。"""
     found = {int(value) for value in material_ids}
     if artifact is not None:
+        for source in artifact.get("sources", []):
+            ref = source.get("task_id") if isinstance(source, dict) else None
+            if isinstance(ref, int) and ref > 0:
+                found.add(int(ref))
         for item in artifact.get("action_items", []):
             ref = item.get("source_task_id")
             if isinstance(ref, str) and ref.isdigit():
@@ -343,10 +347,11 @@ def material_key(material_ids: list[int], question: str) -> str:
     return ",".join(str(value) for value in material_ids) + MATERIAL_KEY_SEPARATOR + digest
 
 
-def auto_key(question: str) -> str:
-    """D-381 自动检索会话：用户不选材料，只给问题。"""
+def auto_key(question: str, material_ids: list[int] | None = None) -> str:
+    """D-381/382 自动检索会话：只给问题，材料 id 可选（作为检索提示）。"""
     digest = hashlib.sha256(question.encode("utf-8")).hexdigest()[:16]
-    return "auto" + MATERIAL_KEY_SEPARATOR + digest
+    prefix = ",".join(str(value) for value in (material_ids or []))
+    return "auto" + (":" + prefix if prefix else "") + MATERIAL_KEY_SEPARATOR + digest
 
 
 def build_payload(store: Store, session: dict[str, Any], *, reused: bool) -> dict[str, Any]:

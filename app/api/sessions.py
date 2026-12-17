@@ -66,6 +66,8 @@ class SessionRequest(BaseModel):
     question: str | None = None
     #: D-376 会话 id：同一 id 下的多次提问共享短记忆（可选，≤64 字符）
     conversation_id: str | None = None
+    #: D-382：material_ids 只作检索提示（先在这几条里找，无命中再全库）
+    hint_mode: bool = False
 
 
 class MergeRequest(BaseModel):
@@ -147,10 +149,17 @@ def create_session(
         # 多选形态：不接受 task_id；goal 只认 ask（省略 = ask）；question 必填（service 再校验长度）
         if body.task_id is not None or (body.goal is not None and body.goal != GOAL_ASK):
             raise SessionApiError(400, CODE_INVALID_PARAM, MESSAGE_INVALID_PARAM)
-        payload, status = _service(request).start_multi(
-            user_id=user_id, material_ids=body.material_ids, question=body.question,
-            conversation_id=body.conversation_id,
-        )
+        if body.hint_mode:
+            # D-382：用户选的材料作为"检索提示"（先在这几条里找，无命中再全库）
+            payload, status = _service(request).start_auto(
+                user_id=user_id, question=body.question or "",
+                conversation_id=body.conversation_id, material_ids=body.material_ids,
+            )
+        else:
+            payload, status = _service(request).start_multi(
+                user_id=user_id, material_ids=body.material_ids, question=body.question,
+                conversation_id=body.conversation_id,
+            )
         return JSONResponse(payload, status_code=status, headers=dict(NO_STORE))
     if body.question is not None and body.task_id is None:
         # D-381：不选材料的自由提问 → 自动检索材料后再答
