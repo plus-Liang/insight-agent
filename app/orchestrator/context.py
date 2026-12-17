@@ -163,7 +163,7 @@ def build_context(
     material = material or {}
     task = _dict(material.get("task"))
     result = _dict(material.get("result"))
-    return {
+    context = {
         "goal": goal,
         "material": {
             # 模型必须知道「当前材料」的 id，才能区分本材料 action 与 related 复用项
@@ -176,6 +176,32 @@ def build_context(
         "related": _related(siblings),
         "snippets": _snippets(result),
     }
+    # D-371：只有真读到原文片段才加这个键（没读到时上下文与旧版逐键一致）。
+    slices = _slice_lines(material.get("_slices"))
+    if slices:
+        context["transcript_slices"] = slices
+    return context
+
+
+def _slice_lines(raw: Any) -> list[dict[str, Any]]:
+    """把读到的原文片段裁成有限行（≤40 行 / 每行 ≤400 字），只留 line/speaker/text。"""
+    if not isinstance(raw, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for item in raw[:40]:
+        if not isinstance(item, dict):
+            continue
+        text = item.get("text")
+        if not isinstance(text, str) or not text.strip():
+            continue
+        out.append(
+            {
+                "line": item.get("line"),
+                "speaker": item.get("speaker"),
+                "text": text.strip()[:400],
+            }
+        )
+    return out
 
 
 # ---------------------------------------------------------------- 多选笔记 → 自由提问（P0）

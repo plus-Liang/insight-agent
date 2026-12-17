@@ -43,6 +43,20 @@ Rules:
   todo's "action" verbatim as "what", and take "who"/"when" from the same todo.
   Do not paraphrase or embellish a visible todo. Do not list a todo whose "done" is
   true as an action item.
+- D-371 SLICE MODE: when context.transcript_slices is non-empty you have the original
+  lines (line/speaker/text). Then:
+  * Build action_items from context.material.todos AND explicit commitments in the
+    slices; drop meeting/event attendance ("开会", "参加…会"), status reports
+    ("已上线", "没有新增"), and items a later slice marks as done/cancelled.
+  * Condense "what" to the core deliverable (<= 30 CJK characters, keep verb + object,
+    move time to "when"), e.g. "安排两人写联调报告，含退避间隔对比数据，周五晚前发群"
+    -> what="安排两人写联调报告（带退避间隔对比数据）", when="周五晚前".
+  * "who" = the slice's "speaker" when the todo has no owner; otherwise keep the todo's
+    owner. Never guess a name that is not in the slices or the todos.
+  * "source_turn" = the slice "line" the action came from; "source_task_id" stays the
+    material task id (or the related task id for a carried-over item).
+  * At most 5 items. Do not invent items that are neither in todos nor clearly stated
+    in the slices.
 - Reused todos: an action item reused from "related[].todos" MUST copy that todo's
   "action", "who", "when" and "source_task_id" verbatim; never rewrite it to the current task id.
 - Mandatory carry-over: when "related" contains at least one unfinished todo, your

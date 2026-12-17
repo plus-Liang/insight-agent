@@ -90,10 +90,15 @@ class ExtractActionsTool:
         # todo 时返回 None，保留 LLM 兜底产物。summary/notes 始终沿用 LLM。
         artifact_dict = artifact.model_dump()
         deterministic_items = build_deterministic_action_items(material, siblings)
-        if deterministic_items is not None:
+        slices = material.get("_slices") if isinstance(material, dict) else None
+        if deterministic_items is not None and not slices:
+            # 没读原文时保持 P6 口径：确定性复用 A 的 todos（不重写、不压缩）。
+            artifact_dict["action_items"] = deterministic_items
+        elif not artifact_dict.get("action_items") and deterministic_items:
+            # D-371：读了原文但模型没产出行动项 → 退回确定性候选，别把结果清空。
             artifact_dict["action_items"] = deterministic_items
         else:
-            # LLM 兜底路径也要补齐 P1b 字段：证据只能来自材料原文，匹配不到即 null。
+            # 读了原文：保留模型在"候选 + 原文片段"上做的选择/压缩，只补证据字段。
             enrich_action_items(artifact_dict.get("action_items"), [material], siblings)
 
         return ExtractActionsResult(

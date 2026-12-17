@@ -196,8 +196,46 @@ class StepExecutionMixin:
             self.log.warning("task_not_done", extra={"session_id": ctx.session_id, "status": status})
             raise ToolFailureError("task is not DONE")
         ctx.scene = task.get("scene") if isinstance(task.get("scene"), str) else None
+        # D-371：受控读原文——最多读 2 个窗口（≤20 段 / 4KB 每窗），失败只降级不阻塞。
+        slices = self._read_slices(ctx.task_id, ctx.user_id)
+        if slices:
+            material["_slices"] = slices
         ctx.material = material
         return StepOutcome()
+
+    def _read_slices(self, task_id: str, user_id: str) -> list[dict[str, Any]]:
+        """读原文片段窗口：from=1 起，最多 2 窗；任何异常返回空（保持旧行为）。"""
+        client = getattr(self.get_material_tool, "_client", None)
+        fetch = getattr(client, "get_segments", None)
+        if not callable(fetch):
+            return []
+        collected: list[dict[str, Any]] = []
+        cursor = 1
+        for _ in range(2):
+            try:
+                page = fetch(task_id, user_id, from_index=cursor, count=20)
+            except Exception:  # 读原文是增强项：失败退回"只有结构化字段"
+                return collected
+            segments = page.get("segments") if isinstance(page, dict) else None
+            if not isinstance(segments, list):
+                return collected
+            for segment in segments:
+                if not isinstance(segment, dict):
+                    continue
+                text = segment.get("text")
+                if not isinstance(text, str) or not text.strip():
+                    continue
+                collected.append(
+                    {
+                        "line": segment.get("line"),
+                        "speaker": segment.get("speaker"),
+                        "text": text.strip()[:400],
+                    }
+                )
+            if not page.get("has_more"):
+                break
+            cursor += len(segments)
+        return collected
 
     def _step_search_related(self, ctx: RunContext) -> StepOutcome:
         """同场景 BM25 检索；不可用/失败/无结果时回退 list_siblings，不阻塞会话。"""
