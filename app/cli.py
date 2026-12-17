@@ -26,7 +26,7 @@ from app.log import configure_logging, get_logger
 from app.orchestrator.fake_a import FakeAClient
 from app.orchestrator.prompts import GOALS
 from app.orchestrator.runner import Orchestrator
-from app.orchestrator.session_contract import GOAL_ASK, material_key
+from app.orchestrator.session_contract import GOAL_ASK, material_key, parse_material_ids
 from app.orchestrator.store import Store
 from app.retrieval import MaterialsClient
 
@@ -57,6 +57,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run.add_argument(
         "--question", default=None, help="多选链路的问题（≤500 字），与 --materials 一起用"
+    )
+    run.add_argument(
+        "--conversation-id",
+        default=None,
+        help="D-376 会话 id：同一 id 下的多次提问共享短记忆（最近 8 轮，材料默认沿用上一轮）",
     )
     run.add_argument(
         "--fake-a",
@@ -128,10 +133,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         retrieval_enabled=retrieval_enabled,
     )
     try:
-        if args.materials:
+        if args.materials or (args.conversation_id and args.question):
             result = _run_multi(orchestrator, args)
         else:
-            result = orchestrator.run(user_id=str(args.user), task_id=str(args.task), goal=args.goal)
+            result = orchestrator.run(
+                user_id=str(args.user),
+                task_id=str(args.task),
+                goal=args.goal,
+                conversation_id=args.conversation_id,
+            )
     except Exception as exc:  # 防御：CLI 不把 traceback/内容打到 stdout
         log.error("cli_run_failed", extra={"error_type": type(exc).__name__})
         print("failed")
@@ -149,7 +159,15 @@ def _run_multi(orchestrator: Orchestrator, args: argparse.Namespace):
 
     评测的「跨材料」样本必须走这里：单任务 + related 检索带不出题目里的另一份材料。
     """
-    ids = [int(part) for part in re.split(r"[,\s]+", str(args.materials).strip()) if part]
+    raw_materials = args.materials
+    if not raw_materials and args.conversation_id:
+        # D-376：同一会话里追问没重选材料 → 沿用上一轮选中的材料
+        raw_materials = _latest_materials(orchestrator, str(args.conversation_id))
+        if raw_materials:
+            print(f"reuse materials: {raw_materials}", flush=True)
+    if not raw_materials:
+        raise ConfigError("--materials 至少 2 个 task id（或同一会话里先选过一次）")
+    ids = [int(part) for part in re.split(r"[,\s]+", str(raw_materials).strip()) if part]
     if len(ids) < 2:
         raise ConfigError("--materials 至少 2 个 task id")
     question = (args.question or "").strip()
@@ -161,8 +179,20 @@ def _run_multi(orchestrator: Orchestrator, args: argparse.Namespace):
     store.create_session(
         session_id, str(args.user), material_key(ids, question), GOAL_ASK
     )
+    if args.conversation_id:
+        store.set_meta(session_id, "conversation_id", str(args.conversation_id))
     store.set_meta(session_id, "question", question)
     return orchestrator.execute_session(session_id)
+
+
+def _latest_materials(orchestrator: Orchestrator, conversation_id: str) -> str:
+    """取同一会话最近一次用到的材料 id（逗号串）；没有则空串。"""
+    store = orchestrator.store
+    for session in store.recent_conversation_sessions(conversation_id, limit=8):
+        ids = parse_material_ids(session.get("task_id"))
+        if ids:
+            return ",".join(str(value) for value in ids)
+    return ""
 
 
 if __name__ == "__main__":

@@ -158,6 +158,7 @@ def build_context(
     goal: str,
     material: dict[str, Any] | None,
     siblings: list[dict[str, Any]] | None,
+    history: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """把 A 的材料拼成有限的上下文字典；键集合固定，不含任何全文字段。"""
     material = material or {}
@@ -180,6 +181,9 @@ def build_context(
     slices = _slice_lines(material.get("_slices"))
     if slices:
         context["transcript_slices"] = slices
+    conversation = _conversation(history)
+    if conversation:
+        context["conversation"] = conversation
     return context
 
 
@@ -199,6 +203,37 @@ def _slice_lines(raw: Any) -> list[dict[str, Any]]:
                 "line": item.get("line"),
                 "speaker": item.get("speaker"),
                 "text": text.strip()[:400],
+            }
+        )
+    return out
+
+
+def _conversation(history: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """D-376：会话短记忆（最近 ≤8 轮，只留问题/摘要/行动项/材料 id，不含正文）。"""
+    if not isinstance(history, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for entry in history[-8:]:
+        if not isinstance(entry, dict):
+            continue
+        actions = []
+        for action in (entry.get("action_items") or [])[:5]:
+            if not isinstance(action, dict):
+                continue
+            actions.append(
+                {
+                    "who": action.get("who"),
+                    "what": action.get("what"),
+                    "when": action.get("when"),
+                    "source_task_id": action.get("source_task_id"),
+                }
+            )
+        out.append(
+            {
+                "question": str(entry.get("question") or "")[:200],
+                "summary": str(entry.get("summary") or "")[:200],
+                "action_items": actions,
+                "material_ids": [str(value) for value in (entry.get("material_ids") or [])][:5],
             }
         )
     return out
@@ -232,7 +267,9 @@ def _indexed_snippets(result: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def build_multi_context(
-    materials: list[dict[str, Any]] | None, question: str
+    materials: list[dict[str, Any]] | None,
+    question: str,
+    history: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """多选会话的上下文：每条材料只带摘要/要点/待办/≤3 段片段，**绝不带全文**。
 
@@ -255,7 +292,11 @@ def build_multi_context(
                 "snippets": _indexed_snippets(result),
             }
         )
-    return {
+    context = {
         "question": (question or "").strip()[:MAX_QUESTION_CHARS],
         "materials": items,
     }
+    conversation = _conversation(history)
+    if conversation:
+        context["conversation"] = conversation
+    return context

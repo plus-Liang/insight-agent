@@ -58,6 +58,7 @@ class ExtractActionsTool:
         goal: str,
         *,
         user_id: str | int | None = None,
+        history: list[dict[str, Any]] | None = None,
     ) -> ExtractActionsResult:
         if not is_supported_goal(goal):
             raise ToolInputError(f"unsupported goal: {goal}")
@@ -73,6 +74,7 @@ class ExtractActionsTool:
             goal=goal,
             material=material,
             siblings=siblings,
+            history=history,
         )
         messages = build_messages(goal, context)
         response = self._client.chat(

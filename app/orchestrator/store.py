@@ -267,6 +267,21 @@ class Store:
             ).fetchone()
         return row["value"] if row else None
 
+    def recent_conversation_sessions(self, conversation_id: str, limit: int = 8) -> list[dict[str, Any]]:
+        """D-376：同一会话最近 N 条**已成功**的 session（按创建时间倒序）。
+
+        只用于组装会话短记忆；不返回正文，调用方只读 artifact 摘要。
+        """
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT s.id, s.user_id, s.task_id, s.goal, s.created_at "
+                "FROM session s JOIN run_meta m ON m.session_id = s.id "
+                "WHERE m.key = 'conversation_id' AND m.value = ? AND s.status = 'succeeded' "
+                "ORDER BY s.created_at DESC LIMIT ?",
+                (str(conversation_id), max(1, int(limit))),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def list_meta(self, session_id: str) -> dict[str, str]:
         with self._connect() as conn:
             rows = conn.execute(

@@ -40,6 +40,8 @@ class RunContext:
     question: str = ""
     #: P0 多选：逐条材料的 ``{task, result}``（只保留结构化字段，不含 transcript）。
     materials: list[dict[str, Any]] = field(default_factory=list)
+    #: D-376 会话短记忆：最近 ≤8 轮（问题/答摘要/行动项/材料 id），有界、不含正文。
+    history: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

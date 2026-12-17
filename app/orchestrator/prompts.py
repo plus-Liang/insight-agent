@@ -80,6 +80,12 @@ Rules:
   source material, not timestamps. An action item may cite the source segment it came
   from (the source_turn/source_task_id contract is unchanged), but never turn a line
   number into a time and never invent a "when".
+- D-376 CONVERSATION: "context.conversation" lists earlier turns of the SAME
+  conversation (question / summary / action_items / material_ids). Use it only to
+  resolve references ("他", "那件事", "刚才那份材料") and to stay consistent with what
+  was already answered. It is NOT evidence: every fact in "what/who/when" must still
+  come from the current material or the carried todos. If the conversation is
+  ambiguous, ask a short clarifying question in "notes" instead of guessing.
 - confidence is a number between 0 and 1.
 - Output JSON only; no markdown fences, no commentary.
 """.strip()
@@ -170,6 +176,12 @@ Rules:
 - "quote" must be copied verbatim from that snippet/summary, at most 60 characters; omit
   the quote field when you cannot quote exactly.
 - who / when must be null when the materials do not state them. Never guess.
+- D-376 CONVERSATION: when "context.conversation" is present, it lists earlier turns
+  of the same conversation (question / summary / action_items / material_ids). Use it
+  to resolve references ("他", "那件事", "刚才那份材料") and keep consistency, but never
+  treat it as evidence: every claim and citation must still come from
+  context.materials. If the referent is ambiguous, say so in "summary" and ask which
+  material the user means instead of guessing.
 - Output JSON only; no markdown fences, no commentary.
 """.strip()
 

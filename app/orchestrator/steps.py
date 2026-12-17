@@ -170,6 +170,7 @@ class StepExecutionMixin:
                 ctx.question,
                 user_id=ctx.user_id,
                 anchor_task_id=ctx.task_id,
+                history=ctx.history,
             )
         except AnswerQuestionSchemaError as exc:
             ctx.llm_calls += exc.llm_calls
@@ -290,6 +291,7 @@ class StepExecutionMixin:
                 ctx.siblings,
                 ctx.goal,
                 user_id=ctx.user_id,
+                history=ctx.history,
             )
         except ExtractActionsSchemaError as exc:
             # 调用已经发生：即使产物校验失败，也如实计数后再抛给 _run_step 标 SCHEMA_INVALID

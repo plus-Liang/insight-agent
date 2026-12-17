@@ -107,6 +107,7 @@ class Orchestrator(StepExecutionMixin):
         goal: str,
         plan: Sequence[PlanStep] | None = None,
         attempt: int = 1,
+        conversation_id: str | None = None,
     ) -> RunResult:
         """幂等执行一次会话；返回可交付的结果（不打印、不写正文）。
 
@@ -129,8 +130,64 @@ class Orchestrator(StepExecutionMixin):
         if not created:
             # 并发同键：另一个进程先插入，直接复用（不再调 A）
             return load_result(self.store, session, reused=True)
+        history = self._register_conversation(session_id, user_id, conversation_id)
         return self._execute(session_id=session_id, user_id=user_id, task_id=task_id,
-                             goal=goal, plan=plan)
+                             goal=goal, plan=plan, history=history)
+
+    def _register_conversation(
+        self, session_id: str, user_id: str, conversation_id: str | None
+    ) -> list[dict[str, Any]]:
+        """D-376：落 conversation_id 并读取该会话历史（≤8 轮、≤6000 字，不含正文）。"""
+        if not conversation_id:
+            return []
+        self.store.set_meta(session_id, "conversation_id", str(conversation_id))
+        return self._load_history(str(conversation_id), str(user_id))
+
+    def _load_history(self, conversation_id: str, user_id: str) -> list[dict[str, Any]]:
+        try:
+            sessions = self.store.recent_conversation_sessions(conversation_id, limit=8)
+        except Exception:  # 历史是增强项：读不到就当没有
+            return []
+        items: list[dict[str, Any]] = []
+        budget = 6000
+        for session in sessions:
+            if str(session.get("user_id")) != str(user_id):
+                continue
+            artifact_raw = self.store.get_meta(session["id"], "artifact") or "{}"
+            try:
+                artifact = json.loads(artifact_raw)
+            except Exception:
+                artifact = {}
+            summary = str(artifact.get("summary") or "")[:200]
+            actions = []
+            for action in (artifact.get("action_items") or [])[:5]:
+                if not isinstance(action, dict):
+                    continue
+                actions.append(
+                    {
+                        "who": action.get("who"),
+                        "what": action.get("what"),
+                        "when": action.get("when"),
+                        "source_task_id": action.get("source_task_id"),
+                    }
+                )
+            entry = {
+                "question": (self.store.get_meta(session["id"], "question") or "")[:200],
+                "summary": summary,
+                "action_items": actions,
+                "material_ids": list(parse_material_ids(session.get("task_id"))),
+            }
+            size = len(entry["question"]) + len(summary) + sum(
+                len(str(item.get("what") or "")) for item in actions
+            )
+            if size > budget and items:
+                break
+            budget -= size
+            items.append(entry)
+            if len(items) >= 8:
+                break
+        items.reverse()  # 时间正序，便于模型读懂"先问什么后问什么"
+        return items
 
     def execute_session(
         self, session_id: str, *, plan: Sequence[PlanStep] | None = None
@@ -157,6 +214,12 @@ class Orchestrator(StepExecutionMixin):
             if not material_ids or not question:
                 raise ValueError("multi-material session is missing material_ids/question")
             task_id = material_ids[0]
+        conversation_id = self.store.get_meta(session["id"], "conversation_id")
+        history = (
+            self._load_history(conversation_id, str(session["user_id"]))
+            if conversation_id
+            else []
+        )
         return self._execute(
             session_id=session["id"],
             user_id=str(session["user_id"]),
@@ -165,6 +228,7 @@ class Orchestrator(StepExecutionMixin):
             plan=plan,
             material_ids=material_ids,
             question=question,
+            history=history,
         )
 
     # ---------------- execution ----------------
@@ -179,11 +243,13 @@ class Orchestrator(StepExecutionMixin):
         plan: Sequence[PlanStep] | None,
         material_ids: Sequence[str] | None = None,
         question: str = "",
+        history: list[dict[str, Any]] | None = None,
     ) -> RunResult:
         self.store.mark_running(session_id)
         ctx = RunContext(session_id=session_id, user_id=user_id, task_id=task_id, goal=goal)
         ctx.material_ids = [str(value) for value in (material_ids or [])]
         ctx.question = question
+        ctx.history = list(history or [])
         start = self._now()
         executed = 0
         try:
