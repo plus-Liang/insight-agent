@@ -16,6 +16,7 @@ from app.schema import SchemaError, parse_artifact
 from app.tools.action_fields import enrich_action_items
 from app.tools.deterministic_actions import build_deterministic_action_items
 from app.tools.errors import ToolInputError
+from app.tools.slice_who import fill_who_from_slices
 
 
 class ExtractActionsSchemaError(SchemaError):
@@ -100,6 +101,8 @@ class ExtractActionsTool:
         else:
             # 读了原文：保留模型在"候选 + 原文片段"上做的选择/压缩，只补证据字段。
             enrich_action_items(artifact_dict.get("action_items"), [material], siblings)
+            # D-373：模型没给 who 时，用原文说话人做确定性回填（不猜、并列不补）。
+            fill_who_from_slices(artifact_dict.get("action_items"), slices)
 
         return ExtractActionsResult(
             artifact=artifact_dict,
