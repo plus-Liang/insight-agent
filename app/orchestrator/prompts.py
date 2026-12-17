@@ -137,9 +137,20 @@ Rules:
   keypoints / todos rather than a specific snippet. Never invent a task id or a turn.
 - Cite the material evidence each claim relies on: compare answers normally cite every
   material that contributes to the comparison.
-- "action_items" is optional: include items only when the answer naturally produces
-  follow-up actions, at most 5, and each item MUST carry source_task_id or source_turn.
-  Never pad. Return [] when there is nothing to do.
+- "action_items" is usually optional: include items only when the answer naturally produces
+  follow-up actions, and each item MUST carry source_task_id or source_turn. Never pad.
+  Return [] when there is nothing to do.
+- TODO QUESTION MODE: when the question asks which tasks / todos / follow-ups remain
+  unfinished (e.g. "还没做完的待办", "本周还没完成的事"), "action_items" IS the main answer:
+  * Copy unfinished todos (done == false) verbatim: "action" -> "what", "who" -> "who",
+    "when" -> "when", material task id -> "source_task_id". Never paraphrase, never merge
+    two todos into one.
+  * Priority: earlier materials first (their unfinished items are the carry-over the user
+    is asking about), then the current material. Emit at most 5 items per material; when a
+    material has more, keep the ones with an explicit who/when first.
+  * Skip non-actions: meeting/event attendance ("开会", "参加…会", "碰一次"), pure status
+    reports ("已上线", "没有新增"), and reminders with no deliverable.
+  * Suffix the id with the material task id when the same action appears twice.
 - "quote" must be copied verbatim from that snippet/summary, at most 60 characters; omit
   the quote field when you cannot quote exactly.
 - who / when must be null when the materials do not state them. Never guess.
