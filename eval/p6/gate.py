@@ -9,7 +9,6 @@ from pathlib import Path
 
 METRIC_KEYS = (
     "action_f1",
-    "cross_material_accuracy",
     "zero_fabrication",
     "field_completeness",
     "cost_cny",
@@ -18,7 +17,6 @@ METRIC_KEYS = (
 
 LABELS = {
     "action_f1": "语义 F1",
-    "cross_material_accuracy": "跨材料准确率",
     "zero_fabrication": "零编造",
     "field_completeness": "字段完整率",
     "cost_cny": "单次成本（元/样本）",

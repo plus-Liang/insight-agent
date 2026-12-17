@@ -55,7 +55,8 @@ from eval.p6.semantic import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_EVAL_PATH = Path(r"D:\new\artifacts\P6-C3\p6-50-eval.json")
+# D-374/D-375：跨材料样本移除，默认评测集改为 40 条单材料。
+DEFAULT_EVAL_PATH = Path(r"D:\new\artifacts\P6-C3\p6-40.json")
 DEFAULT_THRESHOLDS = Path(__file__).resolve().parent / "thresholds.json"
 DEFAULT_A_ENV_FILE = Path(r"D:\new\projects\meeting-notes-wt-p6c3\.env")
 DEFAULT_REPORTS_DIR = REPO_ROOT / "reports"
@@ -262,7 +263,6 @@ def _run_one(
     pair_map = {left: right for left, right in outcome.match.pairs}
     _source_checks(sample, outputs, outcome, all_task_ids, probe)
     _completeness_checks(sample, outputs, pair_map, outcome)
-    _cross_checks(sample, outputs, pair_map, outcome)
     outcome.ok = True
     return outcome
 
@@ -316,19 +316,12 @@ class TaskExistenceProbe:
 
 
 def _mark_sample_failed(outcome: metrics.SampleOutcome, error: str) -> None:
-    """B 失败/产物非法：期望项全部记 FN，完整率/跨材料分母照常计入，避免指标被“无输出”掩盖。"""
+    """B 失败/产物非法：期望项全部记 FN；完整率分母为 0（没有匹配上的条目）。"""
     sample = outcome.sample
     outcome.error = error
     outcome.ok = False
     outcome.outputs = []
     outcome.match = MatchOutcome(tp=0, fp=0, fn=len(sample.expected), pairs=())
-    outcome.complete_total = sum(1 for item in sample.expected if normalize_who(item.who))
-    if sample.cross_material and sample.m1_task_id != sample.current_task_id:
-        for item in sample.expected:
-            if item.source_task_id != str(sample.m1_task_id):
-                continue
-            outcome.cross_expected += 1
-            outcome.cross_detail.append(f"{item.id.split('#')[-1]}=miss")
 
 
 def _parse_outputs(sample: EvalSample, artifact: dict[str, Any]) -> list[ActionView] | None:
@@ -382,35 +375,14 @@ def _completeness_checks(
     pair_map: dict[int, int],
     outcome: metrics.SampleOutcome,
 ) -> None:
-    for index, expected in enumerate(sample.expected):
+    # D-375 正交化：分母只算"已匹配上"的期望项；没匹配上的归 F1 recall，不再混进完整率。
+    for index, right in pair_map.items():
+        expected = sample.expected[index]
         if not normalize_who(expected.who):
             continue
         outcome.complete_total += 1
-        right = pair_map.get(index)
-        if right is not None and normalize_who(outputs[right].who):
+        if normalize_who(outputs[right].who):
             outcome.complete += 1
-
-
-def _cross_checks(
-    sample: EvalSample,
-    outputs: Sequence[ActionView],
-    pair_map: dict[int, int],
-    outcome: metrics.SampleOutcome,
-) -> None:
-    if not sample.cross_material or sample.m1_task_id == sample.current_task_id:
-        return
-    for index, expected in enumerate(sample.expected):
-        if expected.source_task_id != str(sample.m1_task_id):
-            continue
-        outcome.cross_expected += 1
-        right = pair_map.get(index)
-        hit = right is not None and (
-            resolve_source_task_id(outputs[right].source_task_id, sample) == sample.m1_task_id
-        )
-        if hit:
-            outcome.cross_hits += 1
-        item_id = expected.id.split("#")[-1]
-        outcome.cross_detail.append(f"{item_id}={'hit' if hit else 'miss'}")
 
 
 def _meta(

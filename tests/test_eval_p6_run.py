@@ -167,7 +167,7 @@ def _metric_map(outcome: run.RunOutcome) -> dict[str, gate.Metric]:
     return {metric.key: metric for metric in outcome.metrics}
 
 
-def test_full_run_aggregates_six_metrics(tmp_path) -> None:
+def test_full_run_aggregates_five_metrics(tmp_path) -> None:
     config = _config(tmp_path, _write(tmp_path))
     outcome = run.run_eval(
         config, b_runner=_b_runner, judge=_StubJudge(), cost_source=_cost_source()
@@ -176,18 +176,17 @@ def test_full_run_aggregates_six_metrics(tmp_path) -> None:
     assert [metric.key for metric in outcome.metrics] == list(gate.METRIC_KEYS)
     first, second = outcome.outcomes
     assert (first.match.tp, first.match.fp, first.match.fn) == (3, 1, 0)
-    assert (first.cross_expected, first.cross_hits) == (1, 1)
     assert (first.complete, first.complete_total) == (2, 2)
     assert (first.source_ok, first.source_total) == (4, 4)
     assert (second.match.tp, second.match.fp, second.match.fn) == (0, 1, 1)
-    assert (second.complete, second.complete_total) == (0, 1)
+    # D-375 正交化：没匹配上的期望项不再计入完整率分母
+    assert (second.complete, second.complete_total) == (0, 0)
 
     metrics = _metric_map(outcome)
     assert metrics["action_f1"].value == pytest.approx(2 * 0.6 * 0.75 / 1.35)
     assert (metrics["action_f1"].numerator, metrics["action_f1"].denominator) == (3, 6)
-    assert metrics["cross_material_accuracy"].value == pytest.approx(1.0)
     assert metrics["zero_fabrication"].value == pytest.approx(1.0)
-    assert metrics["field_completeness"].value == pytest.approx(2 / 3)
+    assert metrics["field_completeness"].value == pytest.approx(1.0)
     assert metrics["cost_cny"].value == pytest.approx(0.01)
     assert outcome.judge_stats["calls"] == 1
     assert outcome.judge_stats["cost_cny"] == pytest.approx((100 * 0.3 + 20 * 1.2) / 1e6)
@@ -303,7 +302,6 @@ def test_main_rejects_unfrozen_thresholds(tmp_path, capsys) -> None:
                     key: {"op": op, "value": value}
                     for key, (op, value) in {
                         "action_f1": (">=", 0.8),
-                        "cross_material_accuracy": (">=", 0.8),
                         "zero_fabrication": ("==", 1),
                         "field_completeness": (">=", 0.9),
                         "cost_cny": ("<=", 0.2),
