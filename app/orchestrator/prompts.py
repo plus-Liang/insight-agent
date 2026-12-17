@@ -142,9 +142,11 @@ Rules:
   Return [] when there is nothing to do.
 - TODO QUESTION MODE: when the question asks which tasks / todos / follow-ups remain
   unfinished (e.g. "还没做完的待办", "本周还没完成的事"), "action_items" IS the main answer:
-  * Copy unfinished todos (done == false) verbatim: "action" -> "what", "who" -> "who",
-    "when" -> "when", material task id -> "source_task_id". Never paraphrase, never merge
-    two todos into one.
+  * Take "what" from the todo's "action", but CONDENSE it to the core deliverable: keep the
+    verb + object, drop time/place/reason clauses (move an explicit time to "when"), aim for
+    <= 30 CJK characters. Example: "安排两人写联调报告，含退避间隔对比数据，周五晚前发群"
+    -> what="安排两人写联调报告（带退避间隔对比数据）", when="周五晚前".
+    Never invent, never merge two todos into one, and keep "who"/"source_task_id" from the todo.
   * Priority: earlier materials first (their unfinished items are the carry-over the user
     is asking about), then the current material. Emit at most 5 items per material; when a
     material has more, keep the ones with an explicit who/when first.
