@@ -141,18 +141,21 @@ class Orchestrator(StepExecutionMixin):
         if not conversation_id:
             return []
         self.store.set_meta(session_id, "conversation_id", str(conversation_id))
-        return self._load_history(str(conversation_id), str(user_id))
+        return self._load_history(str(conversation_id), str(user_id), session_id)
 
-    def _load_history(self, conversation_id: str, user_id: str) -> list[dict[str, Any]]:
+    def _load_history(
+        self, conversation_id: str, user_id: str, session_id: str | None = None
+    ) -> list[dict[str, Any]]:
         try:
-            sessions = self.store.recent_conversation_sessions(conversation_id, limit=8)
+            # 多取一些：最近 8 轮原样保留，更老的压成滚动摘要（D-379）
+            sessions = self.store.recent_conversation_sessions(conversation_id, limit=32)
         except Exception:  # 历史是增强项：读不到就当没有
             return []
+        sessions = [s for s in sessions if str(s.get("user_id")) == str(user_id)]
+        recent_sessions, older_sessions = sessions[:8], sessions[8:]
         items: list[dict[str, Any]] = []
         budget = 6000
-        for session in sessions:
-            if str(session.get("user_id")) != str(user_id):
-                continue
+        for session in recent_sessions:
             artifact_raw = self.store.get_meta(session["id"], "artifact") or "{}"
             try:
                 artifact = json.loads(artifact_raw)
@@ -187,6 +190,20 @@ class Orchestrator(StepExecutionMixin):
             if len(items) >= 8:
                 break
         items.reverse()  # 时间正序，便于模型读懂"先问什么后问什么"
+        client = getattr(getattr(self, "extract_actions_tool", None), "_client", None)
+        summary = _roll_conversation_summary(
+            self.store, client, older_sessions, user_id, session_id
+        )
+        if summary:
+            items.insert(
+                0,
+                {
+                    "question": "（更早的对话摘要）",
+                    "summary": summary,
+                    "action_items": [],
+                    "material_ids": [],
+                },
+            )
         return items
 
     def execute_session(
@@ -216,7 +233,7 @@ class Orchestrator(StepExecutionMixin):
             task_id = material_ids[0]
         conversation_id = self.store.get_meta(session["id"], "conversation_id")
         history = (
-            self._load_history(conversation_id, str(session["user_id"]))
+            self._load_history(conversation_id, str(session["user_id"]), session["id"])
             if conversation_id
             else []
         )
@@ -331,3 +348,43 @@ class Orchestrator(StepExecutionMixin):
             llm_calls=meta_int(self.store, session_id, "llm_calls"),
             total_tokens=meta_int(self.store, session_id, "total_tokens"),
         )
+
+
+def _roll_conversation_summary(store, client, older_sessions, user_id, session_id):
+    """D-379：>8 轮时把更老轮次压成 <=300 字滚动摘要（LLM 一次；失败则不压缩）。"""
+    if not older_sessions or client is None:
+        return ""
+    lines = []
+    for session in older_sessions[:12]:
+        question = (store.get_meta(session["id"], "question") or "").strip()
+        artifact_raw = store.get_meta(session["id"], "artifact") or "{}"
+        try:
+            artifact = json.loads(artifact_raw)
+        except Exception:
+            artifact = {}
+        summary = str(artifact.get("summary") or "").strip()
+        if question or summary:
+            lines.append("问：" + question[:80] + "\n答：" + summary[:120])
+    if not lines:
+        return ""
+    prompt = (
+        "把下面这些更早的对话压成不超过 300 字的中文摘要，保留：用户问过什么、"
+        "涉及哪些材料 task_id、得出了什么结论、还有什么没确定。不要编造，不要加解释。\n\n"
+        + "\n\n".join(lines)
+    )
+    try:
+        anchor = older_sessions[0].get("task_id")
+        parsed = parse_material_ids(anchor)
+        if parsed:
+            anchor = parsed[0]
+        reply = client.chat(
+            user_id=user_id,
+            task_id=anchor,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        text = str(getattr(reply, "content", "") or "").strip()[:400]
+    except Exception:
+        return ""
+    if text and session_id:
+        store.set_meta(session_id, "conversation_summary", text)
+    return text

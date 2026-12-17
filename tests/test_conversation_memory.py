@@ -81,3 +81,33 @@ def test_conversation_caps_actions_and_materials():
     entry = ctx["conversation"][0]
     assert len(entry["action_items"]) == 5
     assert len(entry["material_ids"]) == 5
+
+
+class _FakeChat:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def chat(self, *, user_id, task_id, messages):
+        self.calls += 1
+        return SimpleNamespace(content="更早的对话摘要：聊过排期与负责人。")
+
+
+def test_rolling_summary_when_more_than_eight_turns(tmp_path):
+    store = _store(tmp_path)
+    for i in range(12):
+        sid = _session(store, f"r{i}", task_id="927,928", attempt=i + 1)
+        store.set_meta(sid, "conversation_id", "c2")
+        store.set_meta(sid, "question", f"问题{i}")
+        store.set_meta(sid, "artifact", json.dumps(
+            {"summary": f"摘要{i}", "action_items": []}, ensure_ascii=False))
+    chat = _FakeChat()
+    dummy = SimpleNamespace(
+        store=store,
+        extract_actions_tool=SimpleNamespace(_client=chat),
+    )
+    history = Orchestrator._load_history(dummy, "c2", "1", "r11")
+    assert chat.calls == 1, ">8 轮才压缩一次"
+    assert history[0]["question"] == "（更早的对话摘要）"
+    assert "更早" in history[0]["summary"]
+    assert store.get_meta("r11", "conversation_summary")
+    assert len([item for item in history if item["question"] != "（更早的对话摘要）"]) == 8
