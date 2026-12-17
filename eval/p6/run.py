@@ -138,8 +138,14 @@ def run_eval(
     try:
         if judge_impl is None:
             judge_impl, bridge_name = _build_judge(config)
+        # D-372：零编造口径 = 来源必须可解析到"该用户真实存在的任务"（含同场景 related 任务），
+        # 而不是只认当前/M1——related carry-over 是产品特性，不该被判成编造。
+        probe = TaskExistenceProbe(config)
         outcomes = [
-            _run_one(sample, config, runner, judge_impl, source, eval_set.all_task_ids) for sample in samples
+            _run_one(
+                sample, config, runner, judge_impl, source, eval_set.all_task_ids, probe
+            )
+            for sample in samples
         ]
     finally:
         if judge_impl is not None:
@@ -207,6 +213,7 @@ def _run_one(
     judge: JudgeLike,
     cost_source: cost_mod.CostSource,
     all_task_ids: set[int],
+    probe: "TaskExistenceProbe | None" = None,
 ) -> metrics.SampleOutcome:
     task_id = sample.current_task_id
     started_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -253,7 +260,7 @@ def _run_one(
     )
 
     pair_map = {left: right for left, right in outcome.match.pairs}
-    _source_checks(sample, outputs, outcome, all_task_ids)
+    _source_checks(sample, outputs, outcome, all_task_ids, probe)
     _completeness_checks(sample, outputs, pair_map, outcome)
     _cross_checks(sample, outputs, pair_map, outcome)
     outcome.ok = True
@@ -270,6 +277,42 @@ def _multi_question(goal: str) -> str:
                 "请逐条写进 action_items，并注明每条来自哪份材料（source_task_id）。")
     return ("这两份材料里有哪些还没做完的待办？"
             "请逐条写进 action_items，并注明每条来自哪份材料（source_task_id）。")
+
+
+class TaskExistenceProbe:
+    """D-372：用 A 的 internal 端点判断"来源任务是否真实存在"（不再依赖 docker exec psql）。
+
+    A 对该用户不存在/已删除的任务返回 404，存在返回 200；结果按 id 缓存。
+    token/基址不可用时一律返回 False（退回旧口径，不阻塞评测）。
+    """
+
+    def __init__(self, config: RunConfig) -> None:
+        self._base = (config.a_base_url or "").rstrip("/")
+        self._token = config.token
+        self._user = str(config.user_id)
+        self._cache: dict[int, bool] = {}
+
+    def exists(self, task_id: int) -> bool:
+        if task_id in self._cache:
+            return self._cache[task_id]
+        ok = False
+        if self._base and self._token:
+            import urllib.error
+            import urllib.request
+
+            request = urllib.request.Request(
+                f"{self._base}/api/v1/internal/agent/tasks/{int(task_id)}",
+                headers={"X-Agent-Token": self._token, "X-User-Id": self._user},
+            )
+            try:
+                with urllib.request.urlopen(request, timeout=10) as response:
+                    ok = response.status == 200
+            except urllib.error.HTTPError as exc:
+                ok = exc.code == 200
+            except Exception:  # noqa: BLE001 — 探测失败按"不可追溯"处理
+                ok = False
+        self._cache[task_id] = ok
+        return ok
 
 
 def _mark_sample_failed(outcome: metrics.SampleOutcome, error: str) -> None:
@@ -305,12 +348,18 @@ def _source_checks(
     outputs: Sequence[ActionView],
     outcome: metrics.SampleOutcome,
     all_task_ids: set[int],
+    probe: "TaskExistenceProbe | None" = None,
 ) -> None:
+    # D-372：合法来源 = 评测集材料 ∪ 该用户真实存在的任务（related carry-over 也是真实来源）。
+    # 探测不可用（假 A / token 缺失）时退回旧口径，不影响单测与离线冒烟。
     valid_ids = set(sample.valid_source_ids) | set(all_task_ids)
     for output in outputs:
         resolved = resolve_source_task_id(output.source_task_id, sample)
         outcome.source_total += 1
         if resolved in valid_ids:
+            outcome.source_ok += 1
+            continue
+        if resolved is not None and probe is not None and probe.exists(resolved):
             outcome.source_ok += 1
             continue
         outcome.source_violations.append(
@@ -321,7 +370,7 @@ def _source_checks(
                 "reason": (
                     "缺少可解析的 source_task_id"
                     if resolved is None
-                    else f"source_task_id={resolved} 不属于当前/M1 任务"
+                    else f"source_task_id={resolved} 不是该用户可追溯的任务（当前/M1/related 均不含）"
                 ),
             }
         )
