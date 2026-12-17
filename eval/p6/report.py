@@ -30,6 +30,93 @@ def _status(value: bool | None) -> str:
     return "PASS" if value else "FAIL"
 
 
+def _safe_div(numerator: float, denominator: float) -> float | None:
+    if not denominator:
+        return None
+    return numerator / denominator
+
+
+def scene_breakdown(rows: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """按 ``scene`` 聚合指标（微平均 P/R/F1 + 宏平均 F1 + 完整率 + 来源违规 + 延迟）。
+
+    分工口径（与报告正文一致）：
+
+    - 微平均：该场景所有样本的 TP/FP/FN 先求和再算 P/R/F1——"这个场景一共做对多少"；
+    - 宏平均 F1：逐条 F1 的算术平均（逐条无 TP/FP/FN 的样本按 0 计入，不剔除）——"典型一条"；
+    - 完整率：已匹配行动项里的字段完整数 / 应填数（分母为 0 → ``n/a``，不按 0 分充数）；
+    - 来源违规：该场景累计违规条数（0 才算"零编造"）。
+
+    场景按名称排序，保证同一份数据两次渲染结果一致（可 diff）。
+    """
+
+    buckets: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        scene = str(row.get("scene") or "（未标注）")
+        bucket = buckets.setdefault(
+            scene,
+            {
+                "scene": scene,
+                "samples": 0,
+                "ok": 0,
+                "tp": 0,
+                "fp": 0,
+                "fn": 0,
+                "f1_sum": 0.0,
+                "complete": 0,
+                "complete_total": 0,
+                "violations": 0,
+                "latency_sum": 0.0,
+                "latency_n": 0,
+            },
+        )
+        bucket["samples"] += 1
+        if row.get("ok") is True:
+            bucket["ok"] += 1
+        bucket["tp"] += int(row.get("tp") or 0)
+        bucket["fp"] += int(row.get("fp") or 0)
+        bucket["fn"] += int(row.get("fn") or 0)
+        bucket["f1_sum"] += float(row.get("f1") or 0.0)
+        bucket["complete"] += int(row.get("complete") or 0)
+        bucket["complete_total"] += int(row.get("complete_total") or 0)
+        bucket["violations"] += len(row.get("source_violations") or [])
+        latency = row.get("latency_s")
+        if isinstance(latency, (int, float)):
+            bucket["latency_sum"] += float(latency)
+            bucket["latency_n"] += 1
+
+    result: list[dict[str, Any]] = []
+    for scene in sorted(buckets):
+        bucket = buckets[scene]
+        precision = _safe_div(bucket["tp"], bucket["tp"] + bucket["fp"])
+        recall = _safe_div(bucket["tp"], bucket["tp"] + bucket["fn"])
+        if precision is None or recall is None:
+            f1 = None
+        elif precision + recall == 0:
+            f1 = 0.0
+        else:
+            f1 = 2 * precision * recall / (precision + recall)
+        completeness = (
+            f"{bucket['complete']}/{bucket['complete_total']}"
+            if bucket["complete_total"]
+            else "n/a"
+        )
+        result.append(
+            {
+                "scene": scene,
+                "samples": bucket["samples"],
+                "ok": bucket["ok"],
+                "precision": precision,
+                "recall": recall,
+                "f1": f1,
+                "macro_f1": bucket["f1_sum"] / bucket["samples"] if bucket["samples"] else None,
+                "completeness": completeness,
+                "violations": bucket["violations"],
+                "latency_s": _safe_div(bucket["latency_sum"], bucket["latency_n"]),
+            }
+        )
+    return result
+
+
 def render_report(
     *,
     meta: dict[str, Any],
@@ -87,7 +174,22 @@ def render_report(
             f"{metric.format_ratio()} | {_status(metric.passed)} | {metric.note or ''} |"
         )
     add("")
-    add("## 4. 逐条明细")
+    add("## 4. 分场景指标")
+    add("")
+    add("> 微平均（该场景所有样本的 TP/FP/FN 先求和再算 P/R/F1）回答“这个场景一共做对多少”；" +
+        "宏平均 F1 是逐条 F1 的算术平均，回答“典型一条好不好”。两者都看，避免单条长尾拉偏。")
+    add("")
+    add("| 场景 | 样本 | B 成功 | 微 P | 微 R | 微 F1 | 宏 F1 | 完整率 | 来源违规 | 平均延迟(s) |")
+    add("|---|---|---|---|---|---|---|---|---|---|")
+    for scene in scene_breakdown(rows):
+        add(
+            f"| {scene['scene']} | {scene['samples']} | {scene['ok']}/{scene['samples']} | "
+            f"{_fmt(scene['precision'])} | {_fmt(scene['recall'])} | {_fmt(scene['f1'])} | "
+            f"{_fmt(scene['macro_f1'])} | {scene['completeness']} | {scene['violations']} | "
+            f"{_fmt(scene['latency_s'], 2)} |"
+        )
+    add("")
+    add("## 5. 逐条明细")
     add("")
     add(
         "| sample_id | scene | goal | B 成功 | task_ids | 输出条数 | TP/FP/FN | F1 | 来源 OK/总 | "
@@ -103,7 +205,7 @@ def render_report(
             f"{_fmt(row['latency_s'], 2)} | {_fmt(row['b_cost'])} | {row.get('note') or ''} |"
         )
     add("")
-    add("## 5. 零编造：来源违规清单")
+    add("## 6. 零编造：来源违规清单")
     add("")
     violations = [item for row in rows for item in row.get("source_violations", [])]
     if not violations:
@@ -117,7 +219,7 @@ def render_report(
                 f"{item['reason']} |"
             )
     add("")
-    add("## 6. judge 调用与成本（独立于 B 阈值成本）")
+    add("## 7. judge 调用与成本（独立于 B 阈值成本）")
     add("")
     add("| 项 | 值 |")
     add("|---|---|")
@@ -140,7 +242,7 @@ def render_report(
         if len(failures) > 50:
             add(f"| … | — | 其余 {len(failures) - 50} 条省略 |")
         add("")
-    add("## 7. 口径与已知限制")
+    add("## 8. 口径与已知限制")
     add("")
     add("1. 样本来自 `p6-40.json`（D-374 清理后：40 条单材料样本，多材料/跨材料样本已移除）；" +
         "B 只拿到 task_id，本 harness 不把 transcript 送 B。")
