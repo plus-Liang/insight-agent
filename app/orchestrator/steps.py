@@ -10,7 +10,9 @@ report_usage）的构建、单步计时/落库/异常映射，以及各工具步
 from __future__ import annotations
 
 import json
+import os
 import re
+import time
 from typing import Any, Callable
 
 from app.a_client import AClientError
@@ -39,6 +41,32 @@ from app.tools import (
     ReportUsageTool,
     SearchRelatedTool,
 )
+
+#: D-384 纯寒暄/自我介绍式整句（整句匹配，不做子串判断，避免误挡真实问题）。
+_CHAT_ONLY = re.compile(
+    r"(你好|您好|hi|hello|嗨|在吗|在不在|谢谢|多谢|感谢|好的|收到|ok|嗯+|哈哈+|拜拜|再见|"
+    r"你是谁|你能做什么|你叫什么|早上好|晚上好|辛苦了|吃了吗)"
+    r"[!！。.~～\s,，、?？]*",
+    re.IGNORECASE,
+)
+
+#: 命中这些词基本必然是"查材料/办事"，无需再花一次模型调用。
+_TASK_KEYWORDS = (
+    "材料", "会议", "纪要", "待办", "结论", "复盘", "周会", "例会", "开会",
+    "行动项", "谁负责", "上次", "上个月", "上周", "那份", "这份", "总结",
+    "讨论", "安排", "截止", "跟进", "项目", "风险", "deadline",
+)
+
+#: 长句基本都在说事（闲聊很少这么长）；只有短且无信号的句子才调模型判定。
+_LONG_QUESTION = 15
+
+#: P1 长期记忆：全库材料清单很短一段时间内复用，避免每问一次都翻 10 页。
+#: 设 0 关闭（当次进程内不缓存）；默认 60 秒——足够覆盖"连问几句"的场景，
+#: 又不至于让刚做完的纪要长时间查不到。
+_MATERIALS_CACHE_TTL_S = float(os.environ.get("AGENT_MATERIALS_CACHE_TTL_S", "60") or 0)
+
+#: 缓存键包含客户端对象本身（按身份哈希），测试/多实例之间不会互相串数据。
+_MATERIALS_CACHE: dict[tuple[int, str], tuple[float, list[dict[str, Any]]]] = {}
 
 
 class StepExecutionMixin:
@@ -159,6 +187,21 @@ class StepExecutionMixin:
         client = getattr(self, "materials_client", None)
         if client is None:
             raise ToolFailureError("materials client unavailable")
+        # D-384：先分流——闲聊/意图不明直接回，不检索、不带来源
+        intent = self._classify_intent(ctx)
+        if intent == "chat":
+            ctx.artifact = {
+                "summary": "我是会议纪要助手，只负责从你的材料里找答案、整理待办。闲聊我就不展开了——"
+                           "你可以直接问材料里的内容，比如“上次复盘会的结论是什么”。",
+                "action_items": [], "notes": [], "sources": [],
+            }
+            return StepOutcome()
+        if intent == "unclear":
+            ctx.artifact = {
+                "summary": "你这句话我不太确定是要查材料还是闲聊。可以说具体点：想问哪份材料的什么内容？",
+                "action_items": [], "notes": [], "sources": [],
+            }
+            return StepOutcome()
         items = self._fetch_all_materials(client, ctx.user_id)
         if not items:
             self._mark_no_materials(ctx)
@@ -179,11 +222,13 @@ class StepExecutionMixin:
             selected = self._select_relevant(ctx, candidates)
             if selected is not None:
                 return selected  # [] 表示"判定为都不相关"，不再兜底
-            # 判定失败（None）时的确定性兜底（至少 2 个问题 2-gram 命中）
-            return [
-                str(item.get("task_id")) for item in candidates
-                if self._material_matches(question_grams, item)
-            ][:3]
+            # 判定失败（None）时的确定性兜底：只保留 BM25 排名最高、且与问题至少共享
+            # 一个 2-gram 的那一条。宁少不多——多给的无关材料会把回答带偏
+            # （D-386：旧规则"≥2 个 2-gram"曾把与问题无关的材料 103 选成唯一来源）。
+            for item in candidates:
+                if self._material_matches(question_grams, item):
+                    return [str(item.get("task_id"))]
+            return []
 
         ids: list[str] = []
         # D-382：用户选的材料只作"提示"——先在这几条里检索，无命中再全库
@@ -208,23 +253,79 @@ class StepExecutionMixin:
         )
         return StepOutcome()
 
+    def _classify_intent(self, ctx: RunContext) -> str:
+        """D-384：闲聊 / 办事 / 不明 三分流。
+
+        先走确定性快速判断（寒暄、材料关键词、长句），只有"短且无信号"的句子才花一次
+        小模型调用——避免每个问题都多一次模型往返。判断失败一律按 ``task`` 处理，
+        宁可多检索一次，也不误挡真问题。
+        """
+        text = (ctx.question or "").strip()
+        if len(text) < 2:
+            return "unclear"
+        if _CHAT_ONLY.fullmatch(text):
+            return "chat"
+        if ctx.hint_material_ids or any(word in text for word in _TASK_KEYWORDS):
+            return "task"
+        if len(text) >= _LONG_QUESTION:
+            return "task"
+        client = getattr(getattr(self, "extract_actions_tool", None), "_client", None)
+        if client is None:
+            return "task"
+        prompt = (
+            "判断用户这句话属于哪类：\n"
+            "- task：想查材料内容、办事、整理待办、问某份材料/某件事；\n"
+            "- chat：纯闲聊、寒暄、与材料无关的一般聊天；\n"
+            "- unclear：太短或指代不明，无法判断要查什么。\n"
+            f"用户这句话：{text}\n"
+            '只输出 JSON：{"intent":"task|chat|unclear"}。'
+        )
+        try:
+            anchor = ctx.hint_material_ids[0] if ctx.hint_material_ids else ctx.task_id
+            if not str(anchor).isdigit():
+                anchor = 0
+            reply = client.chat(
+                user_id=ctx.user_id, task_id=anchor,
+                messages=[{"role": "user", "content": prompt}],
+                max_tokens=800, temperature=0.0,
+            )
+            text = str(getattr(reply, "content", "") or "")
+            start, end = text.find("{"), text.rfind("}")
+            payload = json.loads(text[start:end + 1]) if start >= 0 and end > start else {}
+            intent = str(payload.get("intent") or "").strip().lower()
+            return intent if intent in ("task", "chat", "unclear") else "task"
+        except Exception:
+            return "task"
+
     def _fetch_all_materials(self, client: Any, user_id: str) -> list[dict[str, Any]]:
-        """分页拉取当前用户全部 DONE 材料（每页 50，上限 500 份）。"""
+        """分页拉取当前用户全部 DONE 材料（每页 50，上限 500 份）。
+
+        P1：清单在 ``_MATERIALS_CACHE_TTL_S`` 秒内复用（键含客户端身份 + user_id），
+        连问几句时只翻一次页；返回的是浅拷贝，调用方改 list 不会污染缓存。
+        """
+        key = (id(client), str(user_id))
+        now = time.monotonic()
+        if _MATERIALS_CACHE_TTL_S > 0:
+            cached = _MATERIALS_CACHE.get(key)
+            if cached is not None and now - cached[0] < _MATERIALS_CACHE_TTL_S:
+                return list(cached[1])
         collected: list[dict[str, Any]] = []
         seen: set[str] = set()
         offset = 0
-        for _ in range(10):
+        for _ in range(10):  # 上限 500 份（50×10）；更多材料不在本次检索范围
             page = client.get_recent(user_id=user_id, limit=50, offset=offset)
             if not page:
                 break
             for item in page:
-                key = str(item.get("task_id"))
-                if key not in seen:
-                    seen.add(key)
+                key_task = str(item.get("task_id"))
+                if key_task not in seen:
+                    seen.add(key_task)
                     collected.append(item)
             if len(page) < 50:
                 break
             offset += 50
+        if _MATERIALS_CACHE_TTL_S > 0:
+            _MATERIALS_CACHE[key] = (now, list(collected))
         return collected
 
     def _select_relevant(
@@ -245,28 +346,35 @@ class StepExecutionMixin:
             f"用户问题：{ctx.question}\n\n候选材料：\n" + "\n".join(lines) +
             "\n\n只输出 JSON：{\"ids\": [相关材料 id] }；没有相关材料就输出 {\"ids\": []}。"
         )
-        try:
-            reply = client.chat(
-                user_id=ctx.user_id,
-                task_id=candidates[0].get("task_id"),
-                messages=[{"role": "user", "content": prompt}],
-                max_tokens=1500,
-                temperature=0.0,
-            )
-            text = str(getattr(reply, "content", "") or "")
-            if not text.strip():
-                return None
-            start, end = text.find("{"), text.rfind("}")
-            payload = json.loads(text[start:end + 1]) if start >= 0 and end > start else {}
-            allowed = {str(item.get("task_id")) for item in candidates}
-            ids = [str(value) for value in (payload.get("ids") or []) if str(value) in allowed]
-            return ids[:3]
-        except Exception as exc:  # 相关性判定失败：退回确定性闸（记录类型便于排查）
-            self.log.warning(
-                "relevance_gate_failed",
-                extra={"session_id": ctx.session_id, "error": type(exc).__name__},
-            )
-            return None
+        allowed = {str(item.get("task_id")) for item in candidates}
+        last_error = "unknown"
+        # A 侧偶发空回答（实测约 1/3，见 D-386），空/解析失败都值得立刻重试一次；
+        # 两次都失败才退回确定性闸，避免"偶发空包"直接决定检索结果。
+        for _ in range(2):
+            try:
+                reply = client.chat(
+                    user_id=ctx.user_id,
+                    task_id=candidates[0].get("task_id"),
+                    messages=[{"role": "user", "content": prompt}],
+                    max_tokens=1500,
+                    temperature=0.0,
+                )
+                text = str(getattr(reply, "content", "") or "")
+                if not text.strip():
+                    last_error = "empty_reply"
+                    continue
+                start, end = text.find("{"), text.rfind("}")
+                payload = json.loads(text[start:end + 1]) if start >= 0 and end > start else {}
+                ids = [str(value) for value in (payload.get("ids") or []) if str(value) in allowed]
+                return ids[:3]
+            except Exception as exc:  # 相关性判定失败：重试一次后仍失败才退回确定性闸
+                last_error = type(exc).__name__
+                continue
+        self.log.warning(
+            "relevance_gate_failed",
+            extra={"session_id": ctx.session_id, "error": last_error},
+        )
+        return None
 
     def _mark_no_materials(self, ctx: RunContext) -> None:
         """无命中：不调模型，直接给"没找到"的回答（不带来源、不编内容）。"""
@@ -289,7 +397,11 @@ class StepExecutionMixin:
 
     @staticmethod
     def _material_matches(question_grams: set[str], item: dict[str, Any]) -> bool:
-        """确定性相关性闸：材料的标题/摘要/要点/待办里至少命中 2 个问题 2-gram。"""
+        """确定性兜底：材料的标题/摘要/要点/待办里至少命中 1 个问题 2-gram。
+
+        只做"是不是同一件事"的最低门槛——多材料取舍由 BM25 排名 + 模型闸负责；
+        这里放宽到 1 是因为中文 2-gram 里"联调"这种唯一关键信号往往只命中一次。
+        """
         parts = [str(item.get("title") or ""), str(item.get("summary") or "")]
         for keypoint in item.get("keypoints") or []:
             if isinstance(keypoint, dict):
@@ -299,7 +411,7 @@ class StepExecutionMixin:
             if isinstance(todo, dict):
                 parts.append(str(todo.get("action") or ""))
         text = "".join(parts)
-        return sum(1 for gram in question_grams if gram in text) >= 2
+        return any(gram in text for gram in question_grams)
 
     def _step_load_materials(self, ctx: RunContext) -> StepOutcome:
         """多选：逐条读材料元数据 + 结构化结果（A 的 result 端点本身不含 transcript）。"""
