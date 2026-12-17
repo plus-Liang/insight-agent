@@ -295,6 +295,7 @@ def _artifact_of(
     session_id: str,
     *,
     allowed_task_ids: set[int] | None = None,
+    with_sources: bool = False,
 ) -> dict[str, Any] | None:
     raw = store.get_meta(session_id, "artifact")
     if not raw:
@@ -303,7 +304,7 @@ def _artifact_of(
         parsed = json.loads(raw)
     except ValueError:
         return None
-    if allowed_task_ids is not None:
+    if with_sources or allowed_task_ids is not None:
         return whitelist_artifact_with_sources(parsed, allowed_task_ids)
     return whitelist_artifact(parsed)
 
@@ -365,6 +366,7 @@ def build_payload(store: Store, session: dict[str, Any], *, reused: bool) -> dic
         _artifact_of(
             store, session_id,
             allowed_task_ids=set(material_ids) if material_ids else None,
+            with_sources=True,
         )
         if status == "succeeded" and ask
         else _artifact_of(store, session_id) if status == "succeeded" else None

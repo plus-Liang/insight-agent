@@ -168,6 +168,8 @@ class StepExecutionMixin:
         if not ids:
             raise ToolFailureError("no materials available")
         ctx.material_ids = ids
+        # 自动检索会话没有"当前任务"锚点：用命中的第一条材料当锚点（回答工具的 task_id）
+        ctx.task_id = ids[0]
         self.log.info(
             "auto_retrieved", extra={"session_id": ctx.session_id, "materials": len(ids)}
         )
