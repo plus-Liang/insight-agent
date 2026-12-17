@@ -74,6 +74,7 @@ class Orchestrator(StepExecutionMixin):
         retrieval_enabled: bool | None = None,
     ) -> None:
         self.store = store
+        self.materials_client = materials_client
         # 工具是唯一实现层；编排只负责计划/状态/落库，不再内联 A 调用。
         # P6-C2：materials_client 由调用方注入（CLI 用真 A，测试用 fake）；未注入时
         # search_related 不可用，会自动回退 list_siblings。
@@ -228,9 +229,10 @@ class Orchestrator(StepExecutionMixin):
         if goal == GOAL_ASK:
             material_ids = [str(value) for value in parse_material_ids(session["task_id"])]
             question = self.store.get_meta(session["id"], "question") or ""
-            if not material_ids or not question:
-                raise ValueError("multi-material session is missing material_ids/question")
-            task_id = material_ids[0]
+            if not question:
+                raise ValueError("ask session is missing question")
+            if material_ids:  # 多选：1..5 条材料；为空 = D-381 自动检索会话
+                task_id = material_ids[0]
         conversation_id = self.store.get_meta(session["id"], "conversation_id")
         history = (
             self._load_history(conversation_id, str(session["user_id"]), session["id"])

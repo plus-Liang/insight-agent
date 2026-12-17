@@ -57,6 +57,7 @@ from app.orchestrator.session_contract import (
     CODE_UNAVAILABLE,
     CODE_UNSUPPORTED_GOAL,
     GOAL_ASK,
+    auto_key,
     MAX_HISTORY_LIMIT,
     MAX_MATERIALS,
     MAX_QUESTION_CHARS,
@@ -191,6 +192,32 @@ class SessionService:
                 "goal": GOAL_ASK,
             },
         )
+        return payload, 202
+
+    def start_auto(
+        self, *, user_id: int, question: str, conversation_id: str | None = None
+    ) -> tuple[dict[str, Any], int]:
+        """D-381：用户不选材料 → 建 goal=ask 会话，执行时自动检索候选材料。"""
+        text = self._normalize_question(question)
+        self.store.init()
+        key = auto_key(text)
+        with self._lock:
+            existing = self.store.latest_by_key(str(user_id), key, GOAL_ASK)
+            if existing is not None:
+                status = 200 if existing["status"] in TERMINAL_STATUSES else 202
+                return build_payload(self.store, existing, reused=True), status
+            self._require_idle()
+            session_id = uuid.uuid4().hex
+            session, created = self.store.create_session(session_id, str(user_id), key, GOAL_ASK)
+            if not created:  # pragma: no cover
+                latest = self.store.latest_by_key(str(user_id), key, GOAL_ASK)
+                return build_payload(self.store, latest or session, reused=True), 202
+            self.store.set_meta(session_id, "question", text)
+            if conversation_id:
+                self.store.set_meta(session_id, "conversation_id", str(conversation_id))
+            payload = build_payload(self.store, session, reused=False)
+        self._submit(session_id)
+        logger.info("session_accepted_auto", extra={"session_id": session_id, "user_id": user_id})
         return payload, 202
 
     def get(self, *, user_id: int, session_id: str) -> dict[str, Any]:

@@ -152,6 +152,14 @@ def create_session(
             conversation_id=body.conversation_id,
         )
         return JSONResponse(payload, status_code=status, headers=dict(NO_STORE))
+    if body.question is not None and body.task_id is None:
+        # D-381：不选材料的自由提问 → 自动检索材料后再答
+        if body.goal is not None and body.goal != GOAL_ASK:
+            raise SessionApiError(400, CODE_INVALID_PARAM, MESSAGE_INVALID_PARAM)
+        payload, status = _service(request).start_auto(
+            user_id=user_id, question=body.question, conversation_id=body.conversation_id
+        )
+        return JSONResponse(payload, status_code=status, headers=dict(NO_STORE))
     # 单材料形态（与 P6 原有行为逐字节一致）
     if body.task_id is None or body.goal is None or body.question is not None:
         raise SessionApiError(400, CODE_INVALID_PARAM, MESSAGE_INVALID_PARAM)

@@ -342,6 +342,12 @@ def material_key(material_ids: list[int], question: str) -> str:
     return ",".join(str(value) for value in material_ids) + MATERIAL_KEY_SEPARATOR + digest
 
 
+def auto_key(question: str) -> str:
+    """D-381 自动检索会话：用户不选材料，只给问题。"""
+    digest = hashlib.sha256(question.encode("utf-8")).hexdigest()[:16]
+    return "auto" + MATERIAL_KEY_SEPARATOR + digest
+
+
 def build_payload(store: Store, session: dict[str, Any], *, reused: bool) -> dict[str, Any]:
     """B 的响应白名单（契约 §4.1）；不含 reason/model/debug/transcript。
 
@@ -352,9 +358,14 @@ def build_payload(store: Store, session: dict[str, Any], *, reused: bool) -> dic
     status = str(session["status"])
     ask = str(session.get("goal")) == GOAL_ASK
     material_ids = parse_material_ids(session.get("task_id")) if ask else []
-    anchor = material_ids[0] if material_ids else int(session["task_id"])
+    # D-381：自动检索会话此时还不知道会命中哪些材料（task_id 是 auto|q…），
+    # 所以 allowed_task_ids 置 None，等 artifact 落库后由来源字段决定。
+    anchor = material_ids[0] if material_ids else (None if ask else int(session["task_id"]))
     artifact = (
-        _artifact_of(store, session_id, allowed_task_ids=set(material_ids))
+        _artifact_of(
+            store, session_id,
+            allowed_task_ids=set(material_ids) if material_ids else None,
+        )
         if status == "succeeded" and ask
         else _artifact_of(store, session_id) if status == "succeeded" else None
     )
@@ -373,7 +384,9 @@ def build_payload(store: Store, session: dict[str, Any], *, reused: bool) -> dic
         "attempt": int(session.get("attempt") or 1),
         "reused": bool(reused),
         "artifact": artifact,
-        "source_task_ids": _source_task_ids(material_ids or [anchor], artifact),
+        "source_task_ids": _source_task_ids(
+            [value for value in (material_ids or [anchor]) if value is not None], artifact
+        ),
         "stats": {
             "llm_calls": meta_int(store, session_id, "llm_calls"),
             "total_tokens": meta_int(store, session_id, "total_tokens"),

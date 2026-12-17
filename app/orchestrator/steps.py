@@ -25,6 +25,7 @@ from app.orchestrator.errors import (
 from app.orchestrator.plan import PlanStep, RunContext, StepOutcome
 from app.orchestrator.session_contract import GOAL_ASK
 from app.orchestrator.store import Store
+from app.retrieval.index import MaterialIndex
 from app.schema import SchemaError
 from app.tools import (
     AnswerQuestionSchemaError,
@@ -127,6 +128,14 @@ class StepExecutionMixin:
 
     def _build_plan(self, ctx: RunContext) -> list[PlanStep]:
         if ctx.goal == GOAL_ASK:
+            if not ctx.material_ids:
+                # D-381：用户没选材料 → 先按问题检索候选，再走同一套加载/问答
+                return [
+                    PlanStep(1, "retrieve_materials", (), self._step_retrieve_materials),
+                    PlanStep(2, "load_materials", (1,), self._step_load_materials),
+                    PlanStep(3, "answer_question", (2,), self._step_answer_question),
+                    PlanStep(4, "report_usage", (3,), self._step_report_usage),
+                ]
             # P0 多选：读 1..5 条材料（每条一次 A 只读调用）→ 一次带来源的问答 → 记账。
             # 不走 search_related：用户已经明确选了材料，再检索同场景属于扩大范围。
             return [
@@ -142,6 +151,27 @@ class StepExecutionMixin:
             PlanStep(3, "extract_actions", (1, 2), self._step_extract_actions),
             PlanStep(4, "report_usage", (3,), self._step_report_usage),
         ]
+
+    def _step_retrieve_materials(self, ctx: RunContext) -> StepOutcome:
+        """D-381：不选材料时按问题检索候选（BM25 over 最近 50 份），无命中则取最近 5 份。"""
+        client = getattr(self, "materials_client", None)
+        if client is None:
+            raise ToolFailureError("materials client unavailable")
+        items = client.get_recent(user_id=ctx.user_id, limit=50)
+        if not items:
+            raise ToolFailureError("no materials available")
+        index = MaterialIndex()
+        index.build(items)
+        ids = [str(hit.task_id) for hit in index.search(ctx.question, limit=3)]
+        if not ids:
+            ids = [str(item.get("task_id")) for item in items[:5] if item.get("task_id")]
+        if not ids:
+            raise ToolFailureError("no materials available")
+        ctx.material_ids = ids
+        self.log.info(
+            "auto_retrieved", extra={"session_id": ctx.session_id, "materials": len(ids)}
+        )
+        return StepOutcome()
 
     def _step_load_materials(self, ctx: RunContext) -> StepOutcome:
         """多选：逐条读材料元数据 + 结构化结果（A 的 result 端点本身不含 transcript）。"""
