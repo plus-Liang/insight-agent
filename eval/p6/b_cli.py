@@ -111,11 +111,22 @@ def _base_env(config: BCliConfig, a_base_url: str) -> dict[str, str]:
     return env
 
 
-def build_command(task_id: int, goal: str, config: BCliConfig) -> tuple[list[str], dict[str, str]]:
+def build_command(
+    task_id: int,
+    goal: str,
+    config: BCliConfig,
+    materials: list[int] | None = None,
+    question: str | None = None,
+) -> tuple[list[str], dict[str, str]]:
     """返回 ``(argv, env)``；docker 模式 token 只从客户端环境继承，不进 argv。"""
     if config.mode not in ("docker", "host"):
         raise BRunnerError(f"未知 B 执行模式：{config.mode!r}")
     fake_args = ["--fake-a", config.fake_a] if config.fake_a else []
+    multi_args = (
+        ["--materials", ",".join(str(value) for value in materials), "--question", question]
+        if materials and question
+        else []
+    )
     run_args = [
         "run",
         "--task",
@@ -124,6 +135,7 @@ def build_command(task_id: int, goal: str, config: BCliConfig) -> tuple[list[str
         goal,
         "--user",
         str(config.user_id),
+        *multi_args,
         *fake_args,
     ]
     if config.mode == "docker":
@@ -162,9 +174,15 @@ def build_command(task_id: int, goal: str, config: BCliConfig) -> tuple[list[str
     return argv, env
 
 
-def run_b(task_id: int, goal: str, config: BCliConfig) -> BResult:
+def run_b(
+    task_id: int,
+    goal: str,
+    config: BCliConfig,
+    materials: list[int] | None = None,
+    question: str | None = None,
+) -> BResult:
     """跑一次 B 会话；子进程失败/超时都返回结构体，由调用方记为样本失败。"""
-    argv, env = build_command(task_id, goal, config)
+    argv, env = build_command(task_id, goal, config, materials, question)
     started = time.perf_counter()
     try:
         completed = subprocess.run(

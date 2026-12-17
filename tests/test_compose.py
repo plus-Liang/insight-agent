@@ -1,4 +1,4 @@
-﻿"""compose / Dockerfile 静态断言：profile、回环端口、外部 A 网络、非 root 镜像。
+"""compose / Dockerfile 静态断言：profile、回环端口、外部 A 网络、非 root 镜像。
 
 不依赖 Docker 守护进程，只读文件。
 """
@@ -42,9 +42,12 @@ def test_env_contract_has_expected_keys() -> None:
         "AGENT_DB_PATH",
         "AGENT_RETRIEVAL_ENABLED",
         "LOCAL_EMBED_MODEL_PATH",
+        "KNOWLEDGE_SKIP_RERANK_WITH_EMBEDDING",
     }
     assert env["AGENT_RETRIEVAL_ENABLED"] == "${AGENT_RETRIEVAL_ENABLED:-true}"
     assert env["LOCAL_EMBED_MODEL_PATH"] == "/models/bge-small-zh-v1.5"
+    # b1eaa16：compose 必须透传"有本地向量时跳过额外 rerank"开关（默认 0 = 保留 rerank）
+    assert env["KNOWLEDGE_SKIP_RERANK_WITH_EMBEDDING"] == "${KNOWLEDGE_SKIP_RERANK_WITH_EMBEDDING:-0}"
 
 
 def test_local_embedding_model_is_a_read_only_host_mount() -> None:
@@ -93,4 +96,3 @@ def test_dockerfile_non_root_and_uvicorn_entrypoint() -> None:
     copy_lines = [line for line in text.splitlines() if line.strip().upper().startswith("COPY")]
     assert copy_lines
     assert all(".env" not in line for line in copy_lines)
-

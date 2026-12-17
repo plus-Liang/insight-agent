@@ -122,7 +122,11 @@ def run_eval(
     if not samples:
         raise EvalSetError("--offset/--limit 选中 0 条样本")
 
-    runner = b_runner or (lambda task_id, goal: b_cli.run_b(task_id, goal, config.b))
+    runner = b_runner or (
+        lambda task_id, goal, materials=None, question=None: b_cli.run_b(
+            task_id, goal, config.b, materials=materials, question=question
+        )
+    )
     source = cost_source or cost_mod.CostSource(
         precomputed=config.precomputed_cost,
         container=config.db_container,
@@ -199,7 +203,7 @@ def _build_judge(config: RunConfig) -> tuple[JudgeLike, str | None]:
 def _run_one(
     sample: EvalSample,
     config: RunConfig,
-    b_runner: Callable[[int, str], b_cli.BResult],
+    b_runner: Callable[..., b_cli.BResult],
     judge: JudgeLike,
     cost_source: cost_mod.CostSource,
     all_task_ids: set[int],
@@ -207,7 +211,18 @@ def _run_one(
     task_id = sample.current_task_id
     started_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     started = time.perf_counter()
-    result = b_runner(task_id, sample.goal)
+    # 跨材料样本走产品真实的"多选材料 + 提问"链路（P0）；单材料仍走单任务。
+    material_ids = [m.task_id for m in sample.materials]
+    multi = len(material_ids) > 1
+    try:
+        result = b_runner(
+            task_id,
+            sample.goal,
+            materials=material_ids if multi else None,
+            question=_multi_question(sample.goal) if multi else None,
+        )
+    except TypeError:  # 兼容旧的三方/测试 runner（只收两个位置参数）
+        result = b_runner(task_id, sample.goal)
     latency = result.latency_s or (time.perf_counter() - started)
     b_cost = 0.0 if result.fake_a else cost_source.fetch(task_id, since=started_utc)
     outcome = metrics.SampleOutcome(
@@ -243,6 +258,18 @@ def _run_one(
     _cross_checks(sample, outputs, pair_map, outcome)
     outcome.ok = True
     return outcome
+
+
+def _multi_question(goal: str) -> str:
+    """多选链路的问题：评测跨材料样本用它，保证 B 走 goal=ask 的产品路径。"""
+    if goal == "weekly":
+        return ("这两份材料里，本周还没做完、需要继续跟的事情有哪些？"
+                "请逐条写进 action_items，并注明每条来自哪份材料（source_task_id）。")
+    if goal == "study_plan":
+        return ("这两份材料里，学习计划上还没完成的事项有哪些？"
+                "请逐条写进 action_items，并注明每条来自哪份材料（source_task_id）。")
+    return ("这两份材料里有哪些还没做完的待办？"
+            "请逐条写进 action_items，并注明每条来自哪份材料（source_task_id）。")
 
 
 def _mark_sample_failed(outcome: metrics.SampleOutcome, error: str) -> None:
