@@ -191,10 +191,14 @@ def post_session(
     goal: str = "action_items",
     user_id: int = USER,
     request_headers: dict[str, str] | None = None,
+    conversation_id: str | None = None,
 ):
+    body: dict[str, Any] = {"user_id": user_id, "task_id": task_id, "goal": goal}
+    if conversation_id is not None:
+        body["conversation_id"] = conversation_id
     return client.post(
         "/api/v1/sessions",
-        json={"user_id": user_id, "task_id": task_id, "goal": goal},
+        json=body,
         headers=request_headers or headers(user_id),
     )
 

@@ -131,6 +131,16 @@ def test_create_accepts_202_then_get_returns_whitelisted_payload(tmp_path) -> No
         assert "transcript" not in fetched.text
 
 
+def test_create_stores_conversation_id_meta(tmp_path) -> None:
+    """D-376：POST 带 conversation_id → 落 run_meta，供追问时读历史。"""
+    store = Store(tmp_path / "agent.db")
+    with running_api(store, success_runner(store), done_loader()) as client:
+        created = post_session(client, conversation_id="c-test-1")
+        assert created.status_code == 202, created.text
+        session_id = created.json()["session_id"]
+        assert store.get_meta(session_id, "conversation_id") == "c-test-1"
+
+
 def test_same_key_is_idempotent_and_reports_reused(tmp_path) -> None:
     store = Store(tmp_path / "agent.db")
     with running_api(store, success_runner(store), done_loader()) as client:

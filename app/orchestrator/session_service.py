@@ -111,7 +111,9 @@ class SessionService:
 
     # ---------------- public ----------------
 
-    def start(self, *, user_id: int, task_id: int, goal: str) -> tuple[dict[str, Any], int]:
+    def start(
+        self, *, user_id: int, task_id: int, goal: str, conversation_id: str | None = None
+    ) -> tuple[dict[str, Any], int]:
         """受理一次会话；返回 ``(payload, http_status)``（新会话恒为 queued 快照）。"""
         if not is_supported_goal(goal):
             raise SessionApiError(400, CODE_UNSUPPORTED_GOAL, MESSAGE_UNSUPPORTED_GOAL)
@@ -131,6 +133,9 @@ class SessionService:
             if not created:  # pragma: no cover - 上面已查过 latest_by_key
                 latest = self.store.latest_by_key(str(user_id), str(task_id), goal)
                 return build_payload(self.store, latest or session, reused=True), 202
+            if conversation_id:
+                # D-376：必须在 _submit 之前落库（后台线程一启动就会读历史）
+                self.store.set_meta(session_id, "conversation_id", str(conversation_id))
             payload = build_payload(self.store, session, reused=False)
 
         self._submit(session_id)
@@ -141,7 +146,8 @@ class SessionService:
         return payload, 202
 
     def start_multi(
-        self, *, user_id: int, material_ids: list[int], question: str
+        self, *, user_id: int, material_ids: list[int], question: str,
+        conversation_id: str | None = None,
     ) -> tuple[dict[str, Any], int]:
         """P0 多选：1..5 条材料 + 自由问题 → goal=ask 会话；返回 ``(payload, http_status)``。
 
@@ -171,6 +177,8 @@ class SessionService:
             self.store.set_meta(
                 session_id, "material_ids", json.dumps([str(value) for value in ids])
             )
+            if conversation_id:
+                self.store.set_meta(session_id, "conversation_id", str(conversation_id))
             payload = build_payload(self.store, session, reused=False)
 
         self._submit(session_id)

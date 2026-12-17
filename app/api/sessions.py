@@ -64,6 +64,8 @@ class SessionRequest(BaseModel):
     goal: str | None = None
     material_ids: list[int] | None = None
     question: str | None = None
+    #: D-376 会话 id：同一 id 下的多次提问共享短记忆（可选，≤64 字符）
+    conversation_id: str | None = None
 
 
 class MergeRequest(BaseModel):
@@ -146,14 +148,16 @@ def create_session(
         if body.task_id is not None or (body.goal is not None and body.goal != GOAL_ASK):
             raise SessionApiError(400, CODE_INVALID_PARAM, MESSAGE_INVALID_PARAM)
         payload, status = _service(request).start_multi(
-            user_id=user_id, material_ids=body.material_ids, question=body.question
+            user_id=user_id, material_ids=body.material_ids, question=body.question,
+            conversation_id=body.conversation_id,
         )
         return JSONResponse(payload, status_code=status, headers=dict(NO_STORE))
     # 单材料形态（与 P6 原有行为逐字节一致）
     if body.task_id is None or body.goal is None or body.question is not None:
         raise SessionApiError(400, CODE_INVALID_PARAM, MESSAGE_INVALID_PARAM)
     payload, status = _service(request).start(
-        user_id=user_id, task_id=body.task_id, goal=body.goal
+        user_id=user_id, task_id=body.task_id, goal=body.goal,
+        conversation_id=body.conversation_id,
     )
     return JSONResponse(payload, status_code=status, headers=dict(NO_STORE))
 
