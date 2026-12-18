@@ -679,6 +679,9 @@ def test_recent_client_calls_new_endpoint_and_drops_transcript() -> None:
             "keypoints": [{"title": "预算", "detail": "已确认"}],
             "todos": [{"action": "提交", "owner": "", "deadline": "", "done": False}],
             "snippets": [{"text": "片段"}],
+            # D-404：材料时间进白名单（缺省为空串，不编时间）
+            "created_at": "",
+            "updated_at": "",
         }
     ]
     assert "transcript" not in json.dumps(items, ensure_ascii=False)

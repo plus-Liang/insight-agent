@@ -148,6 +148,9 @@ def _normalize_recent(item: Any) -> dict[str, Any] | None:
         "keypoints": _keypoints(item.get("keypoints")),
         "todos": _todos(item.get("todos")),
         "snippets": _recent_snippets(item.get("snippets")),
+        # D-404：材料时间（B 侧"上个月那个会"按时间过滤用）；A 侧新增白名单字段
+        "created_at": _text(item.get("created_at")),
+        "updated_at": _text(item.get("updated_at")),
     }
 
 

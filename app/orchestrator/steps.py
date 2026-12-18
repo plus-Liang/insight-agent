@@ -12,6 +12,7 @@ import json
 import os
 import re
 import time
+from datetime import datetime
 from typing import Any, Callable
 
 from app.a_client import AClientError
@@ -27,6 +28,7 @@ from app.orchestrator.errors import (
 )
 from app.orchestrator.plan import PlanStep, RunContext, StepOutcome
 from app.orchestrator.store import Store
+from app.orchestrator.timefilter import parse_iso_moment, parse_time_window
 from app.retrieval.index import MaterialIndex
 from app.schema import SchemaError
 from app.tools import (
@@ -221,6 +223,11 @@ class StepExecutionMixin:
         if not items:
             self._mark_no_materials(ctx)
             return StepOutcome()
+        # D-404：问题里带时间短语（"上个月那个会"）→ 先按材料时间筛，再检索
+        filtered = self._apply_time_window(ctx, items)
+        if filtered is None:
+            return StepOutcome()  # 时间窗内没有材料：已写入说明性产物
+        items = filtered
         index = MaterialIndex()
         index.build(items)
         by_id = {str(item.get("task_id")): item for item in items}
@@ -302,6 +309,59 @@ class StepExecutionMixin:
             setter(ctx.session_id, "material_ids", json.dumps([str(value) for value in ids]))
         except Exception:  # pragma: no cover - 写元数据失败不影响本轮回答
             pass
+
+    def _apply_time_window(
+        self, ctx: RunContext, items: list[dict[str, Any]]
+    ) -> list[dict[str, Any]] | None:
+        """D-404：问题里有时间短语（"上个月那个会"）就按材料时间筛一遍。
+
+        返回筛后的材料；``None`` 表示"时间窗内没有材料"，此时已把说明性产物写进 ctx
+        （不让下游当成"没找到任何材料"的通用文案，用户能看出是时间条件的问题）。
+        没有时间短语 / 解析不出 → 原样返回，不影响原有检索。
+        """
+        window = parse_time_window(ctx.question)
+        if window is None:
+            return items
+
+        kept: list[dict[str, Any]] = []
+        newest: datetime | None = None
+        for item in items:
+            moment = parse_iso_moment(item.get("created_at")) or parse_iso_moment(
+                item.get("updated_at")
+            )
+            if moment is None:
+                continue
+            if newest is None or moment > newest:
+                newest = moment
+            if window.contains(moment):
+                kept.append(item)
+
+        self.log.info(
+            "time_filter_applied",
+            extra={
+                "session_id": ctx.session_id,
+                "window": window.label,
+                "total": len(items),
+                "kept": len(kept),
+            },
+        )
+        if kept:
+            return kept
+
+        hint = ""
+        if newest is not None:
+            hint = f"你最近一条材料是 {newest.strftime('%Y-%m-%d')}。"
+        ctx.material_ids = []
+        ctx.materials = []
+        ctx.artifact = {
+            "summary": (
+                f"按「{window.label}」筛了一遍，这段时间里没有材料。{hint}"
+                "换个时间说法（比如「最近一周」），或者直接说材料里的事。"
+            ),
+            "notes": [],
+            "sources": [],
+        }
+        return None
 
     def _recent_material_ids(self, ctx: RunContext, *, limit: int = 3) -> list[str]:
         """D-390：该用户最近几次对话用过的材料 id（按会话时间倒序，去重，≤limit）。
