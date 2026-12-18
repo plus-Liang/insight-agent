@@ -198,7 +198,7 @@ def test_unsourced_action_item_is_dropped_and_never_stored(
 ) -> None:
     with caplog.at_level(logging.WARNING, logger="agent.schema"):
         result = Orchestrator(store, FakeAClient(scenario="no_source")).run(
-            user_id="2", task_id="9", goal="action_items"
+            user_id="2", task_id="9", goal="weekly"
         )
 
     assert result.status == "succeeded"

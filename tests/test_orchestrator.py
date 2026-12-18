@@ -54,7 +54,7 @@ def test_success_state_machine_and_four_steps(store: Store) -> None:
 
 def test_artifact_contract_and_deterministic_reuse_fields(store: Store) -> None:
     """P6：action_items 来自 A 的 todos（原样）+ 最多 1 条跨材料；LLM 只保 summary/notes。"""
-    result = Orchestrator(store, FakeAClient()).run(user_id="2", task_id="9", goal="action_items")
+    result = Orchestrator(store, FakeAClient()).run(user_id="2", task_id="9", goal="weekly")
     artifact = result.artifact
 
     assert set(artifact) == {"summary", "action_items", "notes"}

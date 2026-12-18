@@ -130,7 +130,7 @@ def test_nine_todos_reserve_one_slot_for_one_related_pending_item() -> None:
         }
     ]
     result = ExtractActionsTool(ArtifactClient()).run(
-        _material(947, _todos(9), summary="上次会议遗留：补发上周纪要"), siblings, "action_items"
+        _material(947, _todos(9), summary="上次会议遗留：补发上周纪要"), siblings, "weekly"
     )
 
     items = result.artifact["action_items"]
@@ -166,7 +166,7 @@ def test_related_item_is_skipped_when_source_is_current_task() -> None:
         },
     ]
     result = ExtractActionsTool(ArtifactClient()).run(
-        _material(9, _todos(2), summary="上次会议要补发上周纪要"), siblings, "action_items"
+        _material(9, _todos(2), summary="上次会议要补发上周纪要"), siblings, "weekly"
     )
 
     source_ids = [item["source_task_id"] for item in result.artifact["action_items"]]
@@ -291,7 +291,7 @@ def test_p5_001_shape_repeated_template_todo_is_attributed_to_origin_material() 
             [{"action": "提交新短信模板审核", "who": "王五", "when": None, "done": False}],
         )
     ]
-    result = ExtractActionsTool(ArtifactClient()).run(_material(945, todos), siblings, "action_items")
+    result = ExtractActionsTool(ArtifactClient()).run(_material(945, todos), siblings, "weekly")
 
     items = result.artifact["action_items"]
     assert [item["source_task_id"] for item in items] == ["945", "944"]
@@ -323,7 +323,7 @@ def test_near_identical_action_is_attributed_by_chinese_bigram_similarity() -> N
             ],
         )
     ]
-    result = ExtractActionsTool(ArtifactClient()).run(_material(945, todos), siblings, "action_items")
+    result = ExtractActionsTool(ArtifactClient()).run(_material(945, todos), siblings, "weekly")
 
     item = result.artifact["action_items"][0]
     assert item["source_task_id"] == "944"
@@ -340,7 +340,7 @@ def test_below_threshold_paraphrase_keeps_current_source() -> None:
     siblings = [
         _sibling("946", [{"action": "定稿直播预告文案", "who": "王五", "when": "周五", "done": False}])
     ]
-    result = ExtractActionsTool(ArtifactClient()).run(_material(947, todos), siblings, "action_items")
+    result = ExtractActionsTool(ArtifactClient()).run(_material(947, todos), siblings, "weekly")
 
     current_item = result.artifact["action_items"][0]
     assert current_item["source_task_id"] == "947"
@@ -352,7 +352,7 @@ def test_dissimilar_action_is_never_attributed() -> None:
     siblings = [
         _sibling("946", [{"action": "提交短视频脚本", "who": "王五", "when": "周四", "done": False}])
     ]
-    result = ExtractActionsTool(ArtifactClient()).run(_material(947, todos), siblings, "action_items")
+    result = ExtractActionsTool(ArtifactClient()).run(_material(947, todos), siblings, "weekly")
 
     assert result.artifact["action_items"][0]["source_task_id"] == "947"
 
@@ -364,7 +364,7 @@ def test_who_mismatch_is_never_attributed() -> None:
     siblings = [
         _sibling("944", [{"action": "提交新短信模板审核", "who": "李四", "when": None, "done": False}])
     ]
-    result = ExtractActionsTool(ArtifactClient()).run(_material(945, todos), siblings, "action_items")
+    result = ExtractActionsTool(ArtifactClient()).run(_material(945, todos), siblings, "weekly")
 
     current_item = result.artifact["action_items"][0]
     assert current_item["source_task_id"] == "945"
@@ -376,7 +376,7 @@ def test_one_side_null_who_is_never_attributed() -> None:
     siblings = [
         _sibling("946", [{"action": "确认预算", "who": None, "when": None, "done": False}])
     ]
-    result = ExtractActionsTool(ArtifactClient()).run(_material(947, todos), siblings, "action_items")
+    result = ExtractActionsTool(ArtifactClient()).run(_material(947, todos), siblings, "weekly")
 
     assert result.artifact["action_items"][0]["source_task_id"] == "947"
 
@@ -386,7 +386,7 @@ def test_both_null_who_still_attributes_by_action() -> None:
     siblings = [
         _sibling("946", [{"action": "确认预算", "who": None, "when": None, "done": False}])
     ]
-    result = ExtractActionsTool(ArtifactClient()).run(_material(947, todos), siblings, "action_items")
+    result = ExtractActionsTool(ArtifactClient()).run(_material(947, todos), siblings, "weekly")
 
     item = result.artifact["action_items"][0]
     assert item["source_task_id"] == "946"
@@ -403,7 +403,7 @@ def test_same_related_todo_is_attributed_only_once() -> None:
     siblings = [
         _sibling("944", [{"action": "整理补发记录存档，供以后审计", "who": "王五", "when": None, "done": False}])
     ]
-    result = ExtractActionsTool(ArtifactClient()).run(_material(945, todos), siblings, "action_items")
+    result = ExtractActionsTool(ArtifactClient()).run(_material(945, todos), siblings, "weekly")
 
     items = result.artifact["action_items"]
     assert [item["source_task_id"] for item in items] == ["944", "945"]
@@ -461,7 +461,7 @@ def test_multiple_attributions_stay_within_five_actions() -> None:
             ],
         )
     ]
-    result = ExtractActionsTool(ArtifactClient()).run(_material(945, todos), siblings, "action_items")
+    result = ExtractActionsTool(ArtifactClient()).run(_material(945, todos), siblings, "weekly")
 
     items = result.artifact["action_items"]
     assert len(items) == 5
@@ -512,7 +512,7 @@ def test_context_still_never_contains_transcript_or_related_transcript() -> None
         }
     ]
     client = ArtifactClient()
-    result = ExtractActionsTool(client).run(material, siblings, "action_items")
+    result = ExtractActionsTool(client).run(material, siblings, "weekly")
 
     sent = client.chat_requests[0]["messages"][1]["content"]
     assert "LEAK_TRANSCRIPT" not in sent
@@ -563,7 +563,7 @@ def test_p5_001_shape_appends_relevant_template_review_over_unrelated_related() 
             ],
         },
     ]
-    result = ExtractActionsTool(ArtifactClient()).run(material, siblings, "action_items")
+    result = ExtractActionsTool(ArtifactClient()).run(material, siblings, "weekly")
 
     appended = [item for item in result.artifact["action_items"] if item.get("carried_over") is True]
     assert [item["what"] for item in appended] == ["提交新短信模板审核"]
@@ -604,7 +604,7 @@ def test_p5_016_shape_prefers_reading_chapter_seven_over_unrelated() -> None:
             ],
         }
     ]
-    result = ExtractActionsTool(ArtifactClient()).run(material, siblings, "action_items")
+    result = ExtractActionsTool(ArtifactClient()).run(material, siblings, "weekly")
 
     appended = [item for item in result.artifact["action_items"] if item.get("carried_over") is True]
     assert [item["what"] for item in appended] == ["提前阅读教材第七章"]
@@ -624,7 +624,7 @@ def test_unrelated_related_todos_are_not_appended() -> None:
             ],
         )
     ]
-    result = ExtractActionsTool(ArtifactClient()).run(material, siblings, "action_items")
+    result = ExtractActionsTool(ArtifactClient()).run(material, siblings, "weekly")
 
     items = result.artifact["action_items"]
     assert [item["what"] for item in items] == ["提交预算初稿"]
@@ -645,7 +645,7 @@ def test_related_action_duplicating_current_todo_is_not_appended() -> None:
             [{"action": "提交预算初稿", "who": "李四", "when": "周五", "done": False}],
         )
     ]
-    result = ExtractActionsTool(ArtifactClient()).run(material, siblings, "action_items")
+    result = ExtractActionsTool(ArtifactClient()).run(material, siblings, "weekly")
 
     items = result.artifact["action_items"]
     assert [item["what"] for item in items] == ["提交预算初稿"]
@@ -666,7 +666,7 @@ def test_related_action_duplicating_current_todo_beyond_selected_cap_is_skipped(
             [{"action": "整理补发记录存档", "who": "王五", "when": None, "done": False}],
         )
     ]
-    result = ExtractActionsTool(ArtifactClient()).run(material, siblings, "action_items")
+    result = ExtractActionsTool(ArtifactClient()).run(material, siblings, "weekly")
 
     items = result.artifact["action_items"]
     assert len(items) == 5
@@ -694,7 +694,7 @@ def test_no_current_summary_still_ranks_related_by_keypoints_and_todos() -> None
             ],
         )
     ]
-    result = ExtractActionsTool(ArtifactClient()).run(material, siblings, "action_items")
+    result = ExtractActionsTool(ArtifactClient()).run(material, siblings, "weekly")
 
     appended = [item for item in result.artifact["action_items"] if item.get("carried_over") is True]
     assert [item["what"] for item in appended] == ["提前阅读教材第七章"]
@@ -721,6 +721,63 @@ def test_related_append_ranking_is_deterministic() -> None:
             ],
         )
     ]
-    first = ExtractActionsTool(ArtifactClient()).run(material, siblings, "action_items")
-    second = ExtractActionsTool(ArtifactClient()).run(material, siblings, "action_items")
+    first = ExtractActionsTool(ArtifactClient()).run(material, siblings, "weekly")
+    second = ExtractActionsTool(ArtifactClient()).run(material, siblings, "weekly")
     assert first.artifact["action_items"] == second.artifact["action_items"]
+
+
+# ---------------------------------------------------------------- D-393：carry-over 按 goal 区分
+
+
+def test_action_items_goal_never_carries_over_from_siblings() -> None:
+    """单材料「整理待办」只出本材料的 todos：不追加、不归属到别的材料。
+
+    真实会议实测（D-391）：同一场景连着做几场会，carry-over 会把别的会的待办
+    混进本场结果（5 场混入 6 条），对"这场会要做什么"是纯噪声。
+    """
+
+    material = _material(947, _todos(2), summary="本次会议：整理补发记录")
+    siblings = [
+        _sibling("944", [{"action": "提交新短信模板审核", "who": "王五", "when": None, "done": False}]),
+        _sibling("945", [{"action": "整理补发记录存档", "who": "王五", "when": None, "done": False}]),
+    ]
+
+    result = ExtractActionsTool(ArtifactClient()).run(material, siblings, "action_items")
+
+    items = result.artifact["action_items"]
+    assert [item["what"] for item in items] == ["事项1", "事项2"]
+    assert all(item["source_task_id"] == "947" for item in items)
+    assert all(item.get("carried_over") is not True for item in items)
+    assert "提交新短信模板审核" not in [item["what"] for item in items]
+    assert "整理补发记录存档" not in [item["what"] for item in items]
+
+
+def test_weekly_goal_still_carries_over_the_same_input() -> None:
+    """同样的输入换成 weekly：承接仍然成立（本周回顾需要"上周没做完的"）。"""
+
+    material = _material(947, _todos(2), summary="本次会议：整理补发记录")
+    siblings = [
+        _sibling("945", [{"action": "整理补发记录存档", "who": "王五", "when": None, "done": False}]),
+    ]
+
+    result = ExtractActionsTool(ArtifactClient()).run(material, siblings, "weekly")
+
+    appended = [item for item in result.artifact["action_items"] if item.get("carried_over") is True]
+    assert [item["what"] for item in appended] == ["整理补发记录存档"]
+
+
+def test_builder_goal_defaults_to_legacy_behavior() -> None:
+    """直接调 builder（不给 goal）时保持旧行为，避免影响既有调用方。"""
+
+    from app.tools.deterministic_actions import build_deterministic_action_items
+
+    material = _material(947, _todos(2), summary="本次会议：整理补发记录")
+    siblings = [
+        _sibling("945", [{"action": "整理补发记录存档", "who": "王五", "when": None, "done": False}]),
+    ]
+
+    legacy = build_deterministic_action_items(material, siblings)
+    strict = build_deterministic_action_items(material, siblings, goal="action_items")
+
+    assert any(item.get("carried_over") is True for item in legacy)
+    assert all(item.get("carried_over") is not True for item in strict)

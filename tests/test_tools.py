@@ -222,7 +222,7 @@ def test_extract_actions_tool_reuses_current_todo_and_appends_one_related() -> N
     fake = TwoTaskFakeA()
     material = GetMaterialTool(fake).run("2", "2")
     siblings = ListSiblingsTool(fake).run("2", "2")
-    result = ExtractActionsTool(fake).run(material, siblings, "action_items", user_id="2")
+    result = ExtractActionsTool(fake).run(material, siblings, "weekly", user_id="2")
 
     assert result.llm_calls == 1
     assert result.tokens == 80

@@ -15,8 +15,8 @@ def test_second_task_carries_prior_unfinished_todo_with_source_task_id(tmp_path)
     fake = TwoTaskFakeA()
     orchestrator = Orchestrator(store, fake)
 
-    first = orchestrator.run(user_id="2", task_id="1", goal="action_items")
-    second = orchestrator.run(user_id="2", task_id="2", goal="action_items")
+    first = orchestrator.run(user_id="2", task_id="1", goal="weekly")
+    second = orchestrator.run(user_id="2", task_id="2", goal="weekly")
 
     assert first.status == "succeeded"
     assert second.status == "succeeded"

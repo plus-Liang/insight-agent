@@ -373,11 +373,18 @@ def _to_action_item(todo: dict[str, Any], index: int) -> dict[str, Any]:
 def build_deterministic_action_items(
     material: dict[str, Any],
     siblings: list[dict[str, Any]] | None = None,
+    *,
+    goal: str | None = None,
 ) -> list[dict[str, Any]] | None:
     """返回确定性 action_items；当前材料无可用未完成 todo 时返回 ``None``。
 
     上限 5 条：先给当前 todos 留 4 个槽（按原顺序截断）做来源归属，再按相关性
     追加 1 条 related；没有可追加项时当前 todos 最多取 5 条。
+
+    ``goal``（D-393）：``weekly`` 才做跨材料承接（归属 + 追加 1 条）；
+    ``action_items``（单材料整理待办）**只出本材料的 todos**——真实会议实测里
+    carry-over 会把别的会的待办混进来（5 场混入 6 条）。``goal=None`` 时保留旧行为
+    以兼容既有调用方与单测。
     """
     if not isinstance(material, dict):
         return None
@@ -389,7 +396,8 @@ def build_deterministic_action_items(
     if not current:
         return None
 
-    candidates = _related_candidates(siblings, task_id)
+    related_enabled = goal is None or goal == "weekly"
+    candidates = _related_candidates(siblings, task_id) if related_enabled else []
     reference, parts = _material_reference(material, current)
     # 先按「可能追加 1 条 related」预留槽位，再实际判断是否有可追加项：
     # 这样 9 条当前 todos 时不会先塞满 5 条、把 related 挤掉。
@@ -413,4 +421,4 @@ def build_deterministic_action_items(
         items.append(_to_action_item(todo, len(items) + 1))
     # P1b：从当前材料/related 摘要里补 evidence/time_position/owner_status 等可验证字段；
     # 匹配不到就是 null，不编造，也不改变 what/who/when/来源。
-    return enrich_action_items(items, [material], siblings)
+    return enrich_action_items(items, [material], siblings if related_enabled else None)

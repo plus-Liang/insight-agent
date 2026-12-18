@@ -110,7 +110,7 @@ def test_mcp_tools_call_reads_material_siblings_and_actions_via_same_tools(
     assert "已完成的历史事项" not in json.dumps(siblings, ensure_ascii=False)
 
     actions = _payload(
-        _call(server, "get_actions", {"task_id": "2", "user_id": "2", "goal": "action_items"})
+        _call(server, "get_actions", {"task_id": "2", "user_id": "2", "goal": "weekly"})
     )
     carried = [item for item in actions["action_items"] if item["source_task_id"] == "1"]
     carried_todo = next(item for item in carried if item["what"] == "补发上周纪要")

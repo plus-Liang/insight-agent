@@ -92,7 +92,8 @@ class ExtractActionsTool:
         # 确定性复用优先：A 的 todos 原样变成 action_items；当前材料无可用未完成
         # todo 时返回 None，保留 LLM 兜底产物。summary/notes 始终沿用 LLM。
         artifact_dict = artifact.model_dump()
-        deterministic_items = build_deterministic_action_items(material, siblings)
+        # D-393：只有 weekly 做跨材料承接；单材料整理待办只出本材料的 todos。
+        deterministic_items = build_deterministic_action_items(material, siblings, goal=goal)
         slices = material.get("_slices") if isinstance(material, dict) else None
         if deterministic_items is not None and not slices:
             # 没读原文时保持 P6 口径：确定性复用 A 的 todos（不重写、不压缩）。

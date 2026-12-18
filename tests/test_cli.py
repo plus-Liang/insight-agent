@@ -44,7 +44,7 @@ def _steps_count(db_path: Path) -> int:
 
 
 def test_cli_success_then_idempotent_second_run(tmp_path: Path) -> None:
-    first = _run_cli(tmp_path, "run", "--task", "1", "--goal", "action_items", "--fake-a")
+    first = _run_cli(tmp_path, "run", "--task", "1", "--goal", "weekly", "--fake-a")
     assert first.returncode == 0, first.stderr
     assert first.stdout.startswith("succeeded\n")
     assert "artifact:" in first.stdout
@@ -53,7 +53,7 @@ def test_cli_success_then_idempotent_second_run(tmp_path: Path) -> None:
     first_session = SESSION_LINE.search(first.stdout).group(1)
     assert _steps_count(tmp_path / "agent.db") == 4
 
-    second = _run_cli(tmp_path, "run", "--task", "1", "--goal", "action_items", "--fake-a")
+    second = _run_cli(tmp_path, "run", "--task", "1", "--goal", "weekly", "--fake-a")
     assert second.returncode == 0, second.stderr
     assert second.stdout.startswith("succeeded\n")
     assert SESSION_LINE.search(second.stdout).group(1) == first_session
@@ -96,12 +96,12 @@ def _artifact_from(stdout: str) -> dict:
 
 
 def test_cli_cross_material_second_task_carries_first_pending_todo(tmp_path: Path) -> None:
-    first = _run_cli(tmp_path, "run", "--task", "1", "--goal", "action_items", "--fake-a", "cross_material")
+    first = _run_cli(tmp_path, "run", "--task", "1", "--goal", "weekly", "--fake-a", "cross_material")
     assert first.returncode == 0, first.stderr
     first_artifact = _artifact_from(first.stdout)
     assert all(item["what"] != "已完成的历史事项" for item in first_artifact["action_items"])
 
-    second = _run_cli(tmp_path, "run", "--task", "2", "--goal", "action_items", "--fake-a", "cross_material")
+    second = _run_cli(tmp_path, "run", "--task", "2", "--goal", "weekly", "--fake-a", "cross_material")
     assert second.returncode == 0, second.stderr
     second_artifact = _artifact_from(second.stdout)
     carried = [item for item in second_artifact["action_items"] if item["source_task_id"] == "1"]

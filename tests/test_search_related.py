@@ -197,7 +197,7 @@ def test_runner_uses_retrieval_and_skips_list_siblings(store: Store) -> None:
     materials = FakeMaterialsClient([second_task_material(), first_task_material()])
     result = Orchestrator(
         store, fake, materials_client=materials, retrieval_enabled=True
-    ).run(user_id="2", task_id="2", goal="action_items")
+    ).run(user_id="2", task_id="2", goal="weekly")
 
     assert result.status == "succeeded"
     assert fake.sibling_calls == 0
