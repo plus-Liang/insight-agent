@@ -28,7 +28,7 @@ from app.orchestrator.errors import (
 )
 from app.orchestrator.plan import PlanStep, RunContext, StepOutcome
 from app.orchestrator.store import Store
-from app.orchestrator.timefilter import parse_iso_moment, parse_time_window
+from app.orchestrator.timefilter import parse_iso_moment, parse_time_window, strip_time_phrase
 from app.retrieval.index import MaterialIndex
 from app.schema import SchemaError
 from app.tools import (
@@ -603,9 +603,14 @@ class StepExecutionMixin:
         if ctx.artifact is not None:  # 检索无命中：直接返回"没找到"的产物
             return StepOutcome()
         try:
+            # D-404：时间短语已在检索阶段消化；递进模型的问题去掉它，
+            # 否则模型会对着已筛过的材料反复说"材料里没有上个月的内容"。
+            answer_question = (
+                strip_time_phrase(ctx.question) if ctx.time_window else ctx.question
+            )
             result = self.answer_question_tool.run(
                 ctx.materials,
-                ctx.question,
+                answer_question,
                 user_id=ctx.user_id,
                 anchor_task_id=ctx.task_id,
                 history=ctx.history,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from app.orchestrator.context import build_multi_context
 from app.orchestrator.prompts import ASK_GOAL, build_messages
+from app.orchestrator.timefilter import strip_time_phrase
 
 
 _MATERIAL = {
@@ -31,3 +32,11 @@ def test_ask_prompt_explains_time_window_rule() -> None:
     system = messages[0]["content"]
     assert "context.time_window" in system
     assert "ALREADY been filtered" in system
+
+
+def test_strip_time_phrase_removes_only_the_time_part() -> None:
+    assert strip_time_phrase("上个月那个联调进展到哪一步？") == "那个联调进展到哪一步？"
+    assert strip_time_phrase("最近3天有什么材料？") == "有什么材料？"
+    assert strip_time_phrase("上周复盘会的结论") == "复盘会的结论"
+    # 问题只有时间短语时不能掏空
+    assert strip_time_phrase("上个月") == "上个月"

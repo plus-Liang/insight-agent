@@ -141,3 +141,23 @@ def parse_iso_moment(value: object) -> datetime | None:
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=TZ)
     return parsed.astimezone(TZ)
+
+_TIME_PHRASE_PATTERNS = (
+    r"最近\s*(?:\d{1,3}|[一二两三四五六七八九十]{1,3})\s*(?:天|日|周|个星期|星期|个?月)",
+    r"上个月|上月|这个月|本月|上周|本周|这周|昨天|今天|今日",
+)
+
+
+def strip_time_phrase(text: str) -> str:
+    """去掉问题里的时间短语（时间已由检索过滤处理，别让模型再纠结"上个月"）。
+
+    "上个月那个联调进展到哪一步？" -> "那个联调进展到哪一步？"
+    去完为空（例如问题只有"上个月"）时原样返回，避免把问题掏空。
+    """
+    original = text or ""
+    cleaned = original
+    for pattern in _TIME_PHRASE_PATTERNS:
+        cleaned = re.sub(pattern, "", cleaned)
+    cleaned = re.sub(r"[，,、]?\s*([？?。.!！]|$)", r"\1", cleaned)
+    cleaned = cleaned.strip(" ，,、")
+    return cleaned if cleaned.strip() else original
