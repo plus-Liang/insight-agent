@@ -261,18 +261,60 @@ class SessionService:
         goal = str(session["goal"])
         if not is_supported_goal(goal):
             raise SessionApiError(400, CODE_UNSUPPORTED_GOAL, MESSAGE_UNSUPPORTED_GOAL)
-        return self._retry_multi(session, user_id, session_id)
-
-    def _retry_multi(
-        self, session: dict[str, Any], user_id: int, session_id: str
-    ) -> tuple[dict[str, Any], int]:
-        """多选会话重试：材料列表取自会话行，问题取自 ``run_meta.question``（不重新问用户）。"""
         key = str(session["task_id"])
         ids = parse_material_ids(key)
         question = self.store.get_meta(session_id, "question") or ""
-        if not ids or not question:
-            # 会话行缺失必要上下文（历史脏数据）：不可重试，避免用空问题再花一次额度
+        if not question:
+            # 缺问题就没法重跑（历史脏数据），不要用空问题再花一次额度
             raise SessionApiError(409, CODE_SESSION_NOT_RETRYABLE, MESSAGE_SESSION_NOT_RETRYABLE)
+        if ids:
+            return self._retry_multi(session, user_id, session_id, ids=ids, question=question)
+        # 自动检索会话（没有选材料）也需要能重试：按同样的 key + question 重新建一条
+        return self._retry_auto(session, user_id, session_id, key=key, question=question)
+
+    def _retry_auto(
+        self,
+        session: dict[str, Any],
+        user_id: int,
+        session_id: str,
+        *,
+        key: str,
+        question: str,
+    ) -> tuple[dict[str, Any], int]:
+        """自动检索会话重试：同 key、同问题再建一条会话（材料由本轮重新检索）。"""
+        with self._lock:
+            self._require_idle()
+            attempt = self.store.next_attempt(str(user_id), key, GOAL_ASK)
+            new_id = uuid.uuid4().hex
+            new_session, created = self.store.create_session(
+                new_id, str(user_id), key, GOAL_ASK, attempt=attempt
+            )
+            if not created:  # pragma: no cover - attempt 递增后不应撞键
+                raise SessionApiError(409, CODE_SESSION_NOT_RETRYABLE, MESSAGE_SESSION_NOT_RETRYABLE)
+            self.store.set_meta(new_id, "question", question)
+            conversation_id = self.store.get_meta(session_id, "conversation_id")
+            if conversation_id:
+                self.store.set_meta(new_id, "conversation_id", conversation_id)
+            payload = build_payload(self.store, new_session, reused=False)
+
+        self._submit(new_id)
+        logger.info(
+            "session_retried_auto",
+            extra={"session_id": new_id, "parent_session_id": session_id, "attempt": attempt},
+        )
+        return payload, 202
+
+    def _retry_multi(
+        self,
+        session: dict[str, Any],
+        user_id: int,
+        session_id: str,
+        *,
+        ids: list[str],
+        question: str,
+    ) -> tuple[dict[str, Any], int]:
+        """多选会话重试：材料列表取自会话行，问题取自 ``run_meta.question``（不重新问用户）。"""
+        key = str(session["task_id"])
         self._preflight_many(ids, user_id)
         with self._lock:
             self._require_idle()
