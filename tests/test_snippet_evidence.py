@@ -130,7 +130,8 @@ def test_context_drops_unknown_snippet_keys_and_caps_three() -> None:
     ]
     context = build_multi_context([_material({"snippets": raw})], "q")
     snippets = context["materials"][0]["snippets"]
-    assert len(snippets) == 3
+    # D-401：单材料上限 8 段（此处只有 4 段，全部保留）
+    assert len(snippets) == 4
     assert all(set(snippet) == {"index", "text", "speaker", "line"} for snippet in snippets)
     dumped = json.dumps(context, ensure_ascii=False)
     assert FULL_TRANSCRIPT not in dumped

@@ -1,10 +1,19 @@
-"""问答上下文白名单：question + 1..5 条材料（摘要/要点/待办/≤3 片段），绝不含全文。"""
+"""问答上下文白名单：question + 1..5 条材料（摘要/要点/片段），绝不含全文。
+
+D-401：片段数从固定 3 改成「单材料 8、多材料各 4、总封顶 24」。
+"""
 
 from __future__ import annotations
 
 import json
 
-from app.orchestrator.context import MAX_MATERIALS, build_multi_context
+from app.orchestrator.context import (
+    MAX_MATERIALS,
+    MAX_SNIPPETS_TOTAL,
+    SNIPPETS_MULTI,
+    SNIPPETS_SINGLE,
+    build_multi_context,
+)
 from app.orchestrator.fake_a import FULL_TRANSCRIPT, FakeAClient
 
 
@@ -18,11 +27,14 @@ def test_multi_context_has_fixed_keys_and_never_contains_full_text() -> None:
     assert set(context) == {"question", "materials"}
     assert context["question"] == "预算怎么定的？"
     [material] = context["materials"]
-    assert set(material) == {"task_id", "title", "summary", "keypoints", "todos", "snippets"}
+    assert set(material) == {"task_id", "title", "summary", "keypoints", "snippets"}
     assert material["task_id"] == "9"
     assert material["title"] == "周会"
-    assert len(material["snippets"]) == 3  # 第 4 段被丢弃
-    assert [snippet["index"] for snippet in material["snippets"]] == [1, 2, 3]
+    # 夹具只有 4 段，单材料上限 8 段 → 全部保留（上限由 test_single_material_caps_at_eight 覆盖）
+    assert len(material["snippets"]) == 4
+    assert [snippet["index"] for snippet in material["snippets"]] == list(
+        range(1, 5)
+    )
     serialized = json.dumps(context, ensure_ascii=False)
     assert FULL_TRANSCRIPT not in serialized
     assert "FULL_TRANSCRIPT_MARKER" not in serialized
@@ -37,7 +49,6 @@ def test_materials_are_capped_and_unknown_keys_are_dropped() -> None:
             "result": {
                 "summary": f"s{index}",
                 "keypoints": [{"title": "t", "detail": "d", "transcript": "LEAK"}],
-                "todos": [{"action": "a", "who": None, "when": None, "done": False, "x": "LEAK"}],
                 "snippets": [{"text": "snippet", "speaker": None, "line": None}],
                 "transcript": "LEAK",
             },
@@ -69,7 +80,7 @@ def test_empty_material_degrades_safely() -> None:
     first, second = context["materials"]
     assert first["task_id"] is None
     assert first["snippets"] == []
-    assert second["todos"] == []
+    assert second["snippets"] == []
 
 
 def test_conversation_is_injected_only_when_present() -> None:

@@ -15,7 +15,10 @@ from typing import Any
 
 from app.orchestrator.session_contract import MAX_MATERIALS
 
-MAX_SNIPPETS = 3
+#: D-401：回答时给多少段原文——单材料给足（细节问答需要），多材料按份均摊（防上下文爆炸）。
+SNIPPETS_SINGLE = 8
+SNIPPETS_MULTI = 4
+MAX_SNIPPETS_TOTAL = 24
 SNIPPET_CHARS = 500
 MAX_SPEAKER_CHARS = 32
 MAX_KEYPOINTS = 10
@@ -105,7 +108,7 @@ def _snippet(item: Any) -> str | dict[str, Any] | None:
     return text[:SNIPPET_CHARS] if text is not None else None
 
 
-def _snippets(result: dict[str, Any]) -> list[str | dict[str, Any]]:
+def _snippets(result: dict[str, Any], limit: int = SNIPPETS_MULTI) -> list[str | dict[str, Any]]:
     raw = result.get("snippets")
     if not isinstance(raw, list):
         raw = result.get("hits")
@@ -116,7 +119,7 @@ def _snippets(result: dict[str, Any]) -> list[str | dict[str, Any]]:
         snippet = _snippet(item)
         if snippet is not None:
             snippets.append(snippet)
-        if len(snippets) >= MAX_SNIPPETS:
+        if len(snippets) >= limit:
             break
     return snippets
 
@@ -145,13 +148,13 @@ MAX_QUESTION_CHARS = 500
 MATERIAL_TITLE_CHARS = 120
 
 
-def _indexed_snippets(result: dict[str, Any]) -> list[dict[str, Any]]:
+def _indexed_snippets(result: dict[str, Any], limit: int = SNIPPETS_MULTI) -> list[dict[str, Any]]:
     """带段号的片段：``index`` 从 1 起，作为模型引用时的 ``turn``（= 「第 N 段」）。
 
     仍复用 :func:`_snippets` 的白名单裁剪（≤3 段、每段 ≤500 字、只留 text/speaker/line）。
     """
     indexed: list[dict[str, Any]] = []
-    for index, snippet in enumerate(_snippets(result), start=1):
+    for index, snippet in enumerate(_snippets(result, limit), start=1):
         if isinstance(snippet, str):
             indexed.append({"index": index, "text": snippet})
         else:
@@ -171,25 +174,33 @@ def build_multi_context(
     question: str,
     history: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """多选会话的上下文：每条材料只带摘要/要点/待办/≤3 段片段，**绝不带全文**。
+    """多选会话的上下文：每条材料只带摘要/要点/片段（单材料 8 段、多材料各 4 段，总封顶 24）。
 
     键集合固定（question + materials[]），材料顺序 = 用户勾选顺序（A 侧已去重）：
-    ``{"question": str, "materials": [{task_id,title,summary,keypoints,todos,snippets[]}]}``。
+    ``{"question": str, "materials": [{task_id,title,summary,keypoints,snippets[]}]}``。
+
+    D-401：原来固定 3 段，一场 27 分钟的会模型只能看到 3 句，问细节经常答"材料里没提"。
+    单材料场景是主力（"问这场会"），给到 8 段；多材料（2–5 份）每份 4 段，避免上下文膨胀。
     """
+    material_list = list((materials or [])[:MAX_MATERIALS])
+    per_material = SNIPPETS_SINGLE if len(material_list) == 1 else SNIPPETS_MULTI
+    remaining = MAX_SNIPPETS_TOTAL
     items: list[dict[str, Any]] = []
-    for material in (materials or [])[:MAX_MATERIALS]:
+    for material in material_list:
         material = _dict(material)
         task = _dict(material.get("task"))
         result = _dict(material.get("result"))
         task_id = task.get("task_id") or task.get("id")
+        budget = max(0, min(per_material, remaining))
+        snippets = _indexed_snippets(result, budget) if budget else []
+        remaining -= len(snippets)
         items.append(
             {
                 "task_id": task_id,
                 "title": _clip(_text(task.get("display_name")), MATERIAL_TITLE_CHARS),
                 "summary": _clip(_text(result.get("summary")), SUMMARY_CHARS),
                 "keypoints": _keypoints(result.get("keypoints")),
-                "todos": _todos(result.get("todos")),
-                "snippets": _indexed_snippets(result),
+                "snippets": snippets,
             }
         )
     context = {
