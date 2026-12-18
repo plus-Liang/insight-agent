@@ -324,3 +324,69 @@ def test_report_usage_tool_aggregates_steps_and_meta(tmp_path) -> None:
 
     override = ReportUsageTool(store).run("s1", llm_calls=3, total_tokens=99)
     assert (override.llm_calls, override.total_tokens) == (3, 99)
+
+def test_extract_actions_tool_drops_items_sourced_from_other_materials() -> None:
+    """D-393：读原文时模型会把 related 的待办写成自己的产物，单材料口径要丢掉。"""
+
+    class SiblingSourcedClient:
+        def chat(self, **kwargs) -> ChatResult:
+            return ChatResult(
+                content=json.dumps(
+                    {
+                        "summary": "s",
+                        "action_items": [
+                            {"id": "own", "what": "出支付重试设计稿", "who": None, "when": None,
+                             "source_turn": 1, "source_task_id": "927"},
+                            {"id": "sib", "what": "安排两人写联调报告", "who": "李四", "when": "周五晚前",
+                             "source_turn": None, "source_task_id": "928"},
+                        ],
+                        "notes": [],
+                    }
+                ),
+                model="fake",
+                usage={"total_tokens": 12},
+            )
+
+    material = {
+        "task": {"task_id": "927", "user_id": "2", "status": "DONE"},
+        "result": {"summary": "s", "todos": [], "snippets": [{"text": "原文"}], "keypoints": []},
+        "_slices": [{"line": 1, "speaker": "张三", "text": "出支付重试设计稿"}],
+    }
+    result = ExtractActionsTool(SiblingSourcedClient()).run(material, [], "action_items")
+
+    assert [item["what"] for item in result.artifact["action_items"]] == ["出支付重试设计稿"]
+
+
+def test_extract_actions_tool_keeps_other_material_items_for_weekly() -> None:
+    """同样的产物换成 weekly：跨材料承接属于正常输出，不能丢。"""
+
+    class SiblingSourcedClient:
+        def chat(self, **kwargs) -> ChatResult:
+            return ChatResult(
+                content=json.dumps(
+                    {
+                        "summary": "s",
+                        "action_items": [
+                            {"id": "own", "what": "出支付重试设计稿", "who": None, "when": None,
+                             "source_turn": 1, "source_task_id": "927"},
+                            {"id": "sib", "what": "安排两人写联调报告", "who": "李四", "when": "周五晚前",
+                             "source_turn": None, "source_task_id": "928"},
+                        ],
+                        "notes": [],
+                    }
+                ),
+                model="fake",
+                usage={"total_tokens": 12},
+            )
+
+    material = {
+        "task": {"task_id": "927", "user_id": "2", "status": "DONE"},
+        "result": {"summary": "s", "todos": [], "snippets": [{"text": "原文"}], "keypoints": []},
+        "_slices": [{"line": 1, "speaker": "张三", "text": "出支付重试设计稿"}],
+    }
+    result = ExtractActionsTool(SiblingSourcedClient()).run(material, [], "weekly")
+
+    assert [item["what"] for item in result.artifact["action_items"]] == [
+        "出支付重试设计稿",
+        "安排两人写联调报告",
+    ]

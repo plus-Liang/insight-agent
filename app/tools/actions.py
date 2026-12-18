@@ -107,6 +107,16 @@ class ExtractActionsTool:
             # D-373：模型没给 who 时，用原文说话人做确定性回填（不猜、并列不补）。
             fill_who_from_slices(artifact_dict.get("action_items"), slices)
 
+        # D-393：单材料「整理待办」只保留本材料的行动项。读原文时模型仍可能把
+        # related（同场景其他材料）的待办写成自己的产物（实测 927 里混进 928 的
+        # "安排两人写联调报告"），所以在这里统一收口：source_task_id 指向别的材料
+        # 的条目一律丢弃；weekly 的跨材料承接不受影响。
+        if goal == "action_items":
+            artifact_dict["action_items"] = [
+                item for item in (artifact_dict.get("action_items") or [])
+                if str(item.get("source_task_id") or task_id) == str(task_id)
+            ]
+
         return ExtractActionsResult(
             artifact=artifact_dict,
             tokens=max(0, int(response.total_tokens)),
