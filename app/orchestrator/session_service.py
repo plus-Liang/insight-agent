@@ -472,7 +472,6 @@ def build_default_service() -> SessionService:
                 store,
                 client,
                 materials_client=materials,
-                retrieval_enabled=settings.agent_retrieval_enabled,
             ).execute_session(session_id)
         finally:
             client.close()
