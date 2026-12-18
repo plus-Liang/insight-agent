@@ -42,7 +42,7 @@ class Settings(BaseSettings):
     agent_internal_token: SecretStr = SecretStr("")
     # 只存运行元数据的 SQLite 路径（相对 WORKDIR /app 即 /app/data/agent.db）
     agent_db_path: str = DEFAULT_DB_PATH
-    # P6-C2：跨材料 BM25 检索开关（默认开；关掉后回退到 list_siblings）
+    # D-381：自动检索开关（默认开；关掉后「不选材料」的提问拿不到候选材料）
     agent_retrieval_enabled: bool = True
     # P3b3：本地 embedding 模型目录；目录缺失/加载失败时知识库自动回退纯 BM25（不阻塞启动）
     local_embed_model_path: str = DEFAULT_LOCAL_EMBED_MODEL_PATH

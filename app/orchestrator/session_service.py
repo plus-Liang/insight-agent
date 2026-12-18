@@ -4,8 +4,8 @@
 错误码/固定文案/响应白名单；本模块只做状态与编排装配，便于复用与单测。
 
 契约（``docs/项目/录音纪要平台/方案-Agent页接真实数据.md`` §3.4/§5.2/§6.5/§7）：
-- 幂等键 ``(user_id, task_id, goal, attempt)``；POST 同键返回**最新 attempt**；
-  失败后重试 ``attempt+1``，旧行保留；
+- 只服务「问材料（ask）」：幂等键包含**问题指纹**（多选另含材料 id 列表）；
+  POST 同键返回**最新 attempt**；失败后重试 ``attempt+1``，旧行保留；
 - 全局并发 1、同用户并发 1（不同键 + 已有 active → ``AGENT_BUSY``；同键不算 busy）；
 - **异步**：HTTP 只等到会话落库为 queued；后台单线程执行 ``Orchestrator.execute_session``，
   任何异常都必须把会话推到终态（绝不停在 queued/running）；
@@ -112,40 +112,6 @@ class SessionService:
 
     # ---------------- public ----------------
 
-    def start(
-        self, *, user_id: int, task_id: int, goal: str, conversation_id: str | None = None
-    ) -> tuple[dict[str, Any], int]:
-        """受理一次会话；返回 ``(payload, http_status)``（新会话恒为 queued 快照）。"""
-        if not is_supported_goal(goal):
-            raise SessionApiError(400, CODE_UNSUPPORTED_GOAL, MESSAGE_UNSUPPORTED_GOAL)
-        self.store.init()
-        self._preflight(task_id, user_id)
-
-        with self._lock:
-            existing = self.store.latest_by_key(str(user_id), str(task_id), goal)
-            if existing is not None:
-                status = 200 if existing["status"] in TERMINAL_STATUSES else 202
-                return build_payload(self.store, existing, reused=True), status
-            self._require_idle()
-            session_id = uuid.uuid4().hex
-            session, created = self.store.create_session(
-                session_id, str(user_id), str(task_id), goal
-            )
-            if not created:  # pragma: no cover - 上面已查过 latest_by_key
-                latest = self.store.latest_by_key(str(user_id), str(task_id), goal)
-                return build_payload(self.store, latest or session, reused=True), 202
-            if conversation_id:
-                # D-376：必须在 _submit 之前落库（后台线程一启动就会读历史）
-                self.store.set_meta(session_id, "conversation_id", str(conversation_id))
-            payload = build_payload(self.store, session, reused=False)
-
-        self._submit(session_id)
-        logger.info(
-            "session_accepted",
-            extra={"session_id": session_id, "user_id": user_id, "task_id": task_id, "goal": goal},
-        )
-        return payload, 202
-
     def start_multi(
         self, *, user_id: int, material_ids: list[int], question: str,
         conversation_id: str | None = None,
@@ -153,7 +119,7 @@ class SessionService:
         """P0 多选：1..5 条材料 + 自由问题 → goal=ask 会话；返回 ``(payload, http_status)``。
 
         幂等键包含**问题指纹**（见 :func:`material_key`）：同一批材料问两个不同问题，是两个会话。
-        预检顺序与单材料一致：入参 → 材料归属/未删 → 全部 DONE → 并发闸；额度由 A 代理预检。
+        预检顺序：入参 → 材料归属/未删 → 全部 DONE → 并发闸；额度由 A 代理预检。
         """
         ids = self._normalize_material_ids(material_ids)
         text = self._normalize_question(question)
@@ -269,12 +235,7 @@ class SessionService:
         payload = merge_sessions(records)
         logger.info(
             "sessions_merged",
-            extra={
-                "user_id": user_id,
-                "sessions": len(ids),
-                "action_items": payload["stats"]["action_items"],
-                "conflicts": payload["stats"]["conflicts"],
-            },
+            extra={"user_id": user_id, "sessions": len(ids), "sources": payload["stats"]["sources"]},
         )
         return payload
 
@@ -298,31 +259,9 @@ class SessionService:
         if session["status"] != "failed":
             raise SessionApiError(409, CODE_SESSION_NOT_RETRYABLE, MESSAGE_SESSION_NOT_RETRYABLE)
         goal = str(session["goal"])
-        if goal == GOAL_ASK:
-            return self._retry_multi(session, user_id, session_id)
-        task_id = int(session["task_id"])
         if not is_supported_goal(goal):
             raise SessionApiError(400, CODE_UNSUPPORTED_GOAL, MESSAGE_UNSUPPORTED_GOAL)
-
-        self.store.init()
-        self._preflight(task_id, user_id)
-        with self._lock:
-            self._require_idle()
-            attempt = self.store.next_attempt(str(user_id), str(task_id), goal)
-            new_id = uuid.uuid4().hex
-            new_session, created = self.store.create_session(
-                new_id, str(user_id), str(task_id), goal, attempt=attempt
-            )
-            if not created:  # pragma: no cover - attempt 递增后不应撞键
-                raise SessionApiError(409, CODE_SESSION_NOT_RETRYABLE, MESSAGE_SESSION_NOT_RETRYABLE)
-            payload = build_payload(self.store, new_session, reused=False)
-
-        self._submit(new_id)
-        logger.info(
-            "session_retried",
-            extra={"session_id": new_id, "parent_session_id": session_id, "attempt": attempt},
-        )
-        return payload, 202
+        return self._retry_multi(session, user_id, session_id)
 
     def _retry_multi(
         self, session: dict[str, Any], user_id: int, session_id: str
@@ -406,14 +345,8 @@ class SessionService:
             )
         return count
 
-    def _preflight(self, task_id: int, user_id: int) -> None:
-        """读 A 的任务元数据：task 必须存在且 DONE（B 自己也查一次，不依赖 A 代理）。"""
-        status = self._load_task_status(task_id, user_id)
-        if status != "DONE":
-            raise SessionApiError(409, CODE_TASK_NOT_DONE, MESSAGE_TASK_NOT_DONE)
-
     def _preflight_many(self, material_ids: list[int], user_id: int) -> None:
-        """多选预检：1..5 条**全部**属于当前用户、未软删、DONE；任一不满足即按单材料同码拒绝。"""
+        """多选预检：1..5 条**全部**属于当前用户、未软删、DONE；任一不满足即按同一套固定码拒绝。"""
         for task_id in material_ids:
             status = self._load_task_status(task_id, user_id)
             if status != "DONE":

@@ -21,7 +21,7 @@ services:
       # 空值同样报错——token 必须与 A 的 .env 里 AGENT_INTERNAL_TOKEN 一致。
       AGENT_INTERNAL_TOKEN: ${AGENT_INTERNAL_TOKEN:?AGENT_INTERNAL_TOKEN 未设置：请在 insight-agent/.env 填入与 A 同值的 token（见 .env.example）}
       AGENT_DB_PATH: ${AGENT_DB_PATH:-./data/agent.db}
-      # P6-C2 检索开关；false 时回退 list_siblings
+# 自动检索开关；false 时「不选材料」的提问拿不到候选材料
       AGENT_RETRIEVAL_ENABLED: ${AGENT_RETRIEVAL_ENABLED:-true}
       # P3b3 本地 embedding 模型目录；宿主需先准备 bge-small-zh-v1.5（95MB，不进仓库/镜像）。
       # 目录缺失时知识库自动回退纯 BM25（不阻塞启动、不报错）。

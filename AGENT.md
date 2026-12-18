@@ -8,12 +8,13 @@
 2. **B 不持有模型 Key**：不读 `OPENAI_API_KEY` 之类，不直连模型厂商；所有 LLM 调用走 A 的 `/api/v1/internal/agent/chat`（A 选 key、记账、降级）。
 3. **B 不直连 A 的数据库**：不配 JDBC/psql，不读 A 的表；只走 A 的 internal API（`X-Agent-Token` + 内网来源校验）。
 4. **B 不默认启动、不对公网暴露**：compose 服务必须有 `profiles: ["agent"]`；端口只绑 `127.0.0.1:8090`；token 不进镜像、不进日志、不进异常消息。
-5. **MCP 只读**：只暴露 `get_material` / `list_siblings` / `get_actions` 三个只读工具，**不得暴露写工具**、不监听端口、不写 SQLite；写回 A 的 todos 只在 C6，且必须人工确认。`app/deliver.py` 只投候选（`/internal/agent/candidates`），**不得调用** `/internal/agent/todos`、不得自动写待办。
+5. **MCP 只读**：只暴露 `get_material` 一个只读工具，**不得暴露写工具**、不监听端口、不写 SQLite、
+   不写回 A 的任何数据（待办/候选写回链路已按用户要求整体退役）。
 
 ## 2. 配置规则
 
 - 只读 env：`A_BASE_URL`、`AGENT_INTERNAL_TOKEN`、`AGENT_DB_PATH`（默认 `./data/agent.db`）、
-  `AGENT_RETRIEVAL_ENABLED`（P6-C2 检索开关，默认 `true`；`false` 时回退 `list_siblings`）。
+  `AGENT_RETRIEVAL_ENABLED`（自动检索开关，默认 `true`；`false` 时「不选材料」的提问拿不到候选材料）。
 - 缺 token 允许启动 `/health`；任何调用 A 的入口必须先经过 `create_internal_client()` / `require_internal_token()`，抛 `ConfigError`，消息只写变量名与修法。
 - 不新增「悄悄读 `.env`」的路径；本地用 `.env` 仅由 compose/开发脚本注入环境。
 
@@ -27,13 +28,13 @@
 
 - Python 3.12 + FastAPI + uvicorn；依赖版本钉在 `requirements.txt`。
 - **禁止**引 LangChain / LangGraph（本轮自研编排，见 P5 卡）。
-- P6-C2 允许纯 Python BM25 内存索引（只索引 summary/keypoints/snippets/todos，**不索引 transcript**）；
-  不引入向量库/云检索。跨材料检索取同场景 top 5，失败/无结果时回退 `list_siblings`（只带未完成 todos + `source_task_id`）。
-- 工具实现在 `app/tools/`（get_material/list_siblings/search_related/extract_actions/report_usage），
-  编排与 MCP **必须复用同一层**，不得再内联 A 调用；`extract_actions` 的产物必须过 `app/schema.py`（零编造丢弃）。
+- 允许纯 Python BM25 内存索引（只索引 summary/keypoints/snippets/todos，**不索引 transcript**）；
+  不引入向量库/云检索。不选材料时按问题检索候选（候选 ≤8、相关性闸 ≤3），无命中明确回「没找到」。
+- 工具实现在 `app/tools/`（get_material/answer_question/report_usage），
+  编排与 MCP **必须复用同一层**，不得再内联 A 调用；`answer_question` 的产物必须过 `app/schema.py`（来源白名单 + 只认选中材料）。
 - 工具失败语义：任一工具超时/异常 → 该步 `failed` + 会话 `failed`，`error_code` 只取 `TOOL_FAILED` / `TIMEOUT`；
-  **不得静默**。`search_related` 检索失败可回退 `list_siblings`，但回退本身失败仍按上述语义终结会话。
-- 运行时预算（P5-C7 放宽后固定）：A internal HTTP 默认 **60s**（连接 5s）；`extract_actions` chat `max_tokens` 默认/上限 **8192**；单步 **60s**、整会话 **120s**。任何一处放大不得突破整会话 120s（C7 harness 的 `--b-timeout` 默认 180s 是整会话子进程上限，不是单步预算）。
+  **不得静默**（自动检索不可用时同样直接 `failed`，不偷偷换一条没检索过的材料）。
+- 运行时预算（P5-C7 放宽后固定）：A internal HTTP 默认 **60s**（连接 5s）；`answer_question` chat `max_tokens` 默认/上限 **8192**；单步 **60s**、整会话 **120s**。任何一处放大不得突破整会话 120s。
 - 单文件 ≤300 行；写码方自测通过后由独立验收方验收（K-63：写码方不验收自己的码）。
 
 ## 5. 提交前检查
@@ -41,7 +42,7 @@
 ```powershell
 python -m pytest -q
 python -m py_compile app/*.py app/tools/*.py
-python -m app.mcp --list                  # 必须只有 3 个只读工具、无写工具
+python -m app.mcp --list                  # 必须只有 1 个只读工具、无写工具
 python -m agent.mcp --list                # 薄转发命令同样可用
 docker compose config --services          # 不应含 agent
 rg -n "transcript|OPENAI_API_KEY|password" app/   # 只允许出现字段名/注释，不允许真实值

@@ -1,7 +1,7 @@
 """计划 DAG 的原语：一步一个工具，``depends_on`` 只允许指向更早的步骤。
 
-P5-C4 只做骨架：默认计划 4 步（get_material → list_siblings → extract_actions →
-report_usage），上限 6 步由执行器强制（``STEP_LIMIT``）。工具函数通过 ``run`` 闭包注入，
+默认计划由编排层按「问材料（ask）」的两条路径生成（选材料 / 不选材料），
+上限 6 步由执行器强制（``STEP_LIMIT``）。工具函数通过 ``run`` 闭包注入，
 测试可直接构造自定义计划来验证步数/超时等边界，不需要真 A。
 """
 
@@ -26,9 +26,6 @@ class RunContext:
     user_id: str
     task_id: str
     goal: str
-    scene: str | None = None
-    material: dict[str, Any] | None = None
-    siblings: list[dict[str, Any]] = field(default_factory=list)
     context: dict[str, Any] = field(default_factory=dict)
     raw_output: str = ""
     artifact: dict[str, Any] | None = None
@@ -40,7 +37,7 @@ class RunContext:
     question: str = ""
     #: P0 多选：逐条材料的 ``{task, result}``（只保留结构化字段，不含 transcript）。
     materials: list[dict[str, Any]] = field(default_factory=list)
-    #: D-376 会话短记忆：最近 ≤8 轮（问题/答摘要/行动项/材料 id），有界、不含正文。
+    #: D-376 会话短记忆：最近 ≤8 轮（问题/答摘要/材料 id），有界、不含正文。
     history: list[dict[str, Any]] = field(default_factory=list)
     #: D-382 自动检索的"提示材料"：用户选的材料优先检索，无命中再全库。
     hint_material_ids: list[str] = field(default_factory=list)
@@ -50,8 +47,7 @@ class RunContext:
 class PlanStep:
     """计划中的一步。
 
-    ``optional=True`` 的工具失败只记 WARN + 该步 ``failed``，不拖垮整个会话
-    （C4 的 list_siblings 是增强项；C5 再决定是否强制）。
+    ``optional=True`` 的工具失败只记 WARN + 该步 ``failed``，不拖垮整个会话。
     """
 
     no: int

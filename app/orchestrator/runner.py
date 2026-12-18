@@ -1,16 +1,14 @@
-"""P5-C4 主干编排：材料 → 计划 → 工具 → 产物 → 校验 → 交付。
+"""主干编排：问题/材料 → 计划 → 工具 → 产物 → 校验 → 交付（只服务「问材料（ask）」）。
 
 状态机（写死）：``queued → running → succeeded/failed``。任何异常路径都会把会话
 推进到 ``failed`` 并写明确 ``error_code``，绝不停在 ``running``。
 
-幂等：``(user_id, task_id, goal)`` 已存在时直接返回同一 session（``reused=True``），
+幂等：同一个「材料 id 列表 + 问题指纹」已存在时直接返回同一 session（``reused=True``），
 不再执行计划、不再调 A chat（step 与 llm_calls 都不增加）。
 
-计划默认 4 步，工具实现在 ``app.tools``（MCP 复用同一层），执行器强制 ≤6 步、
-单步 ≤60s、整会话 ≤120s；任一步失败 → 该步/会话 ``failed``，不静默。
-
-P6-C2：第 2 步改为 ``search_related``（BM25 同场景检索）。检索失败/无结果/被关闭时
-回退到 ``list_siblings``；回退本身仍失败时才按原语义终结会话（TOOL_FAILED/TIMEOUT）。
+计划由 ``StepExecutionMixin._build_plan`` 按「选材料 / 不选材料」两条路径生成，
+工具实现在 ``app.tools``（MCP 复用同一层），执行器强制 ≤6 步、单步 ≤60s、
+整会话 ≤120s；任一步失败 → 该步/会话 ``failed``，不静默。
 
 P6-C3：步骤执行层拆到 ``app.orchestrator.steps.StepExecutionMixin``（本类继承），
 本模块只保留会话生命周期（幂等/状态机/预算/错误码映射/结果汇总），行为不变。
@@ -24,7 +22,6 @@ import uuid
 from typing import Any, Callable, Sequence
 
 from app.a_client import AClientError, AInternalClient
-from app.config import get_settings
 from app.log import get_logger
 from app.orchestrator.errors import (
     ERROR_REASONS,
@@ -39,20 +36,17 @@ from app.orchestrator.errors import (
     ToolFailureError,
 )
 from app.orchestrator.plan import PlanStep, RunContext, validate_plan
-from app.orchestrator.prompts import is_supported_goal
 from app.orchestrator.result import RunResult, load_result, meta_int
-from app.orchestrator.session_contract import GOAL_ASK, parse_material_ids
+from app.orchestrator.session_contract import (
+    GOAL_ASK,
+    auto_key,
+    material_key,
+    parse_material_ids,
+)
 from app.orchestrator.steps import StepExecutionMixin
 from app.orchestrator.store import TERMINAL_STATUSES, Store
-from app.schema import SchemaError, revalidate, revalidate_answer
-from app.tools import (
-    AnswerQuestionTool,
-    ExtractActionsTool,
-    GetMaterialTool,
-    ListSiblingsTool,
-    ReportUsageTool,
-    SearchRelatedTool,
-)
+from app.schema import SchemaError, revalidate_answer
+from app.tools import AnswerQuestionTool, GetMaterialTool, ReportUsageTool
 
 MAX_STEPS = 6
 STEP_TIMEOUT_S = 60.0
@@ -71,27 +65,17 @@ class Orchestrator(StepExecutionMixin):
         step_timeout_s: float = STEP_TIMEOUT_S,
         session_timeout_s: float = SESSION_TIMEOUT_S,
         materials_client: Any | None = None,
-        retrieval_enabled: bool | None = None,
     ) -> None:
         self.store = store
+        self.client = client
         self.materials_client = materials_client
         # 工具是唯一实现层；编排只负责计划/状态/落库，不再内联 A 调用。
-        # P6-C2：materials_client 由调用方注入（CLI 用真 A，测试用 fake）；未注入时
-        # search_related 不可用，会自动回退 list_siblings。
+        # D-381：materials_client 由调用方注入（CLI 用真 A，测试用 fake），
+        # 未注入时「不选材料」的自动检索不可用。
         self.get_material_tool = GetMaterialTool(client)
-        self.list_siblings_tool = ListSiblingsTool(client)
-        self.extract_actions_tool = ExtractActionsTool(client)
-        # P0 多选：一次问答（1..5 条材料的结构化上下文），与单材料工具并存、互不覆盖。
+        # P0 多选：一次问答（1..5 条材料的结构化上下文）。
         self.answer_question_tool = AnswerQuestionTool(client)
         self.report_usage_tool = ReportUsageTool(store)
-        self.retrieval_enabled = (
-            get_settings().agent_retrieval_enabled
-            if retrieval_enabled is None
-            else bool(retrieval_enabled)
-        )
-        self.search_related_tool = (
-            SearchRelatedTool(materials_client) if materials_client is not None else None
-        )
         self._now = now or time.monotonic
         self.max_steps = max_steps
         self.step_timeout_s = step_timeout_s
@@ -104,36 +88,51 @@ class Orchestrator(StepExecutionMixin):
         self,
         *,
         user_id: str,
-        task_id: str,
-        goal: str,
+        question: str,
+        material_ids: Sequence[int | str] | None = None,
         plan: Sequence[PlanStep] | None = None,
         attempt: int = 1,
         conversation_id: str | None = None,
     ) -> RunResult:
-        """幂等执行一次会话；返回可交付的结果（不打印、不写正文）。
+        """幂等执行一次「问材料」会话；返回可交付的结果（不打印、不写正文）。
 
-        幂等键 = ``(user_id, task_id, goal, attempt)``（P6-Agent 页由 ``attempt`` 支持
-        失败后重试；CLI 默认 attempt=1，行为与 P5 完全一致）。
+        幂等键 = 材料 id 列表 + 问题指纹（或自动检索键）+ ``attempt``。
+        ``material_ids`` 为空表示按问题自动检索材料。
         """
-        if not is_supported_goal(goal):
-            raise ValueError(f"unsupported goal: {goal}")
-        user_id, task_id = str(user_id), str(task_id)
+        ids = [str(value) for value in (material_ids or [])]
+        text = (question or "").strip()
+        if not text:
+            raise ValueError("question is required")
+        user_id = str(user_id)
+        key = material_key([int(value) for value in ids], text) if ids else auto_key(text)
+        task_id = ids[0] if ids else ""
 
         self.store.init()
-        existing = self.store.find_by_key(user_id, task_id, goal, attempt=attempt)
+        existing = self.store.find_by_key(user_id, key, GOAL_ASK, attempt=attempt)
         if existing is not None:
             return load_result(self.store, existing, reused=True)
 
         session_id = uuid.uuid4().hex
         session, created = self.store.create_session(
-            session_id, user_id, task_id, goal, attempt=attempt
+            session_id, user_id, key, GOAL_ASK, attempt=attempt
         )
         if not created:
             # 并发同键：另一个进程先插入，直接复用（不再调 A）
             return load_result(self.store, session, reused=True)
+        self.store.set_meta(session_id, "question", text)
+        if ids:
+            self.store.set_meta(session_id, "material_ids", json.dumps(ids))
         history = self._register_conversation(session_id, user_id, conversation_id)
-        return self._execute(session_id=session_id, user_id=user_id, task_id=task_id,
-                             goal=goal, plan=plan, history=history)
+        return self._execute(
+            session_id=session_id,
+            user_id=user_id,
+            task_id=task_id,
+            goal=GOAL_ASK,
+            plan=plan,
+            material_ids=ids,
+            question=text,
+            history=history,
+        )
 
     def _register_conversation(
         self, session_id: str, user_id: str, conversation_id: str | None
@@ -163,27 +162,12 @@ class Orchestrator(StepExecutionMixin):
             except Exception:
                 artifact = {}
             summary = str(artifact.get("summary") or "")[:200]
-            actions = []
-            for action in (artifact.get("action_items") or [])[:5]:
-                if not isinstance(action, dict):
-                    continue
-                actions.append(
-                    {
-                        "who": action.get("who"),
-                        "what": action.get("what"),
-                        "when": action.get("when"),
-                        "source_task_id": action.get("source_task_id"),
-                    }
-                )
             entry = {
                 "question": (self.store.get_meta(session["id"], "question") or "")[:200],
                 "summary": summary,
-                "action_items": actions,
                 "material_ids": list(parse_material_ids(session.get("task_id"))),
             }
-            size = len(entry["question"]) + len(summary) + sum(
-                len(str(item.get("what") or "")) for item in actions
-            )
+            size = len(entry["question"]) + len(summary)
             if size > budget and items:
                 break
             budget -= size
@@ -191,7 +175,7 @@ class Orchestrator(StepExecutionMixin):
             if len(items) >= 8:
                 break
         items.reverse()  # 时间正序，便于模型读懂"先问什么后问什么"
-        client = getattr(getattr(self, "extract_actions_tool", None), "_client", None)
+        client = getattr(self, "client", None)
         summary = _roll_conversation_summary(
             self.store, client, older_sessions, user_id, session_id
         )
@@ -201,7 +185,6 @@ class Orchestrator(StepExecutionMixin):
                 {
                     "question": "（更早的对话摘要）",
                     "summary": summary,
-                    "action_items": [],
                     "material_ids": [],
                 },
             )
@@ -296,11 +279,7 @@ class Orchestrator(StepExecutionMixin):
                 raise SessionTimeoutError("session exceeded the time budget")
             if ctx.artifact is None:
                 raise SchemaError("no artifact produced")
-            if goal == GOAL_ASK:
-                # 多选产物多一个 sources；用独立模型校验，单材料路径的 Artifact 形状不变
-                ctx.artifact = revalidate_answer(ctx.artifact).model_dump()
-            else:
-                ctx.artifact = revalidate(ctx.artifact).model_dump()
+            ctx.artifact = revalidate_answer(ctx.artifact).model_dump()
         except StepLimitError:
             return self._fail(session_id, STEP_LIMIT)
         except (SessionTimeoutError, StepTimeoutError):
@@ -320,8 +299,6 @@ class Orchestrator(StepExecutionMixin):
         self.store.set_meta(session_id, "artifact", json.dumps(ctx.artifact, ensure_ascii=False))
         self.store.set_meta(session_id, "llm_calls", str(ctx.llm_calls))
         self.store.set_meta(session_id, "total_tokens", str(ctx.total_tokens))
-        if ctx.scene:
-            self.store.set_meta(session_id, "scene", ctx.scene)
         self.store.finish(session_id, "succeeded")
         self.log.info(
             "session_succeeded",
@@ -331,7 +308,6 @@ class Orchestrator(StepExecutionMixin):
                 "steps": executed,
                 "llm_calls": ctx.llm_calls,
                 "tokens": ctx.total_tokens,
-                "action_items": len(ctx.artifact.get("action_items", [])),
             },
         )
         return RunResult(

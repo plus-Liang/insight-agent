@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
-from app.orchestrator.context import build_context
+from app.orchestrator.context import build_multi_context
 from app.orchestrator.runner import Orchestrator
 from app.orchestrator.store import Store
 
@@ -16,7 +16,7 @@ def _store(tmp_path):
     return store
 
 
-def _session(store, sid, user="1", task_id="927", goal="action_items", status="succeeded",
+def _session(store, sid, user="1", task_id="927", goal="ask", status="succeeded",
              attempt=1):
     store.create_session(sid, user, task_id, goal, attempt=attempt)
     store.finish(sid, status)
@@ -45,10 +45,7 @@ def test_load_history_builds_bounded_entries(tmp_path):
         store.set_meta(sid, "conversation_id", "c1")
         store.set_meta(sid, "question", f"问题{i}")
         store.set_meta(sid, "artifact", json.dumps(
-            {"summary": f"摘要{i}" * 40,
-             "action_items": [{"who": "李四", "what": f"做事{i}", "when": None,
-                               "source_task_id": "927"}]},
-            ensure_ascii=False))
+            {"summary": f"摘要{i}" * 40}, ensure_ascii=False))
 
     dummy = SimpleNamespace(store=store)
     history = Orchestrator._load_history(dummy, "c1", "1")
@@ -60,26 +57,22 @@ def test_load_history_builds_bounded_entries(tmp_path):
 
 
 def test_build_context_injects_conversation_only_when_present():
-    history = [{"question": "上次问的", "summary": "摘要", "action_items": [],
-                "material_ids": ["927"]}]
-    ctx = build_context(task_id="928", goal="action_items", material={}, siblings=[],
-                        history=history)
+    history = [{"question": "上次问的", "summary": "摘要", "material_ids": ["927"]}]
+    ctx = build_multi_context([], "这次问的", history=history)
     assert ctx["conversation"][0]["question"] == "上次问的"
 
-    plain = build_context(task_id="928", goal="action_items", material={}, siblings=[])
+    plain = build_multi_context([], "这次问的")
     assert "conversation" not in plain
 
 
-def test_conversation_caps_actions_and_materials():
+def test_conversation_caps_materials():
     history = [{
         "question": "q",
         "summary": "s",
-        "action_items": [{"who": "a", "what": f"w{i}"} for i in range(9)],
         "material_ids": [str(900 + i) for i in range(9)],
     }]
-    ctx = build_context(task_id="1", goal="action_items", material={}, siblings=[], history=history)
+    ctx = build_multi_context([], "q", history=history)
     entry = ctx["conversation"][0]
-    assert len(entry["action_items"]) == 5
     assert len(entry["material_ids"]) == 5
 
 
@@ -98,13 +91,9 @@ def test_rolling_summary_when_more_than_eight_turns(tmp_path):
         sid = _session(store, f"r{i}", task_id="927,928", attempt=i + 1)
         store.set_meta(sid, "conversation_id", "c2")
         store.set_meta(sid, "question", f"问题{i}")
-        store.set_meta(sid, "artifact", json.dumps(
-            {"summary": f"摘要{i}", "action_items": []}, ensure_ascii=False))
+        store.set_meta(sid, "artifact", json.dumps({"summary": f"摘要{i}"}, ensure_ascii=False))
     chat = _FakeChat()
-    dummy = SimpleNamespace(
-        store=store,
-        extract_actions_tool=SimpleNamespace(_client=chat),
-    )
+    dummy = SimpleNamespace(store=store, client=chat)
     history = Orchestrator._load_history(dummy, "c2", "1", "r11")
     assert chat.calls == 1, ">8 轮才压缩一次"
     assert history[0]["question"] == "（更早的对话摘要）"

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import logging
 
 import pytest
 
@@ -11,7 +10,10 @@ from app.a_client import AByokUnavailableError, AModelUnavailableError, AQuotaEr
 from app.orchestrator.fake_a import FakeAClient
 from app.orchestrator.plan import PlanStep, StepOutcome
 from app.orchestrator.runner import SESSION_TIMEOUT_S, STEP_TIMEOUT_S, Orchestrator
+from app.orchestrator.session_contract import material_key
 from app.orchestrator.store import Store
+
+QUESTION = "这份材料的结论是什么？"
 
 
 class FakeClock:
@@ -34,9 +36,17 @@ def _noop_plan(count: int) -> list[PlanStep]:
     return [PlanStep(no, f"noop_{no}", (), lambda ctx: StepOutcome()) for no in range(1, count + 1)]
 
 
+def _queued(store: Store, sid: str = "s1", *, attempt: int = 1) -> str:
+    store.init()
+    store.create_session(sid, "2", material_key([9], QUESTION), "ask", attempt=attempt)
+    store.set_meta(sid, "question", QUESTION)
+    store.set_meta(sid, "material_ids", json.dumps(["9"]))
+    return sid
+
+
 def test_more_than_six_steps_fails_with_step_limit(store: Store) -> None:
     result = Orchestrator(store, FakeAClient()).run(
-        user_id="2", task_id="9", goal="action_items", plan=_noop_plan(7)
+        user_id="2", question=QUESTION, material_ids=[9], plan=_noop_plan(7)
     )
 
     assert result.status == "failed"
@@ -53,11 +63,12 @@ def test_session_timeout_fails_terminal(store: Store) -> None:
 
     def slow_step(ctx) -> StepOutcome:
         clock.advance(121)
-        ctx.artifact = {"summary": "s", "action_items": [], "notes": []}
+        ctx.artifact = {"summary": "s", "notes": [], "sources": []}
         return StepOutcome()
 
     result = Orchestrator(store, FakeAClient(), now=clock, step_timeout_s=1000).run(
-        user_id="2", task_id="9", goal="action_items", plan=[PlanStep(1, "slow", (), slow_step)]
+        user_id="2", question=QUESTION, material_ids=[9],
+        plan=[PlanStep(1, "slow", (), slow_step)],
     )
 
     assert (result.status, result.error_code) == ("failed", "TIMEOUT")
@@ -76,11 +87,12 @@ def test_step_at_60s_boundary_still_succeeds(store: Store) -> None:
 
     def boundary_step(ctx) -> StepOutcome:
         clock.advance(60)
-        ctx.artifact = {"summary": "s", "action_items": [], "notes": []}
+        ctx.artifact = {"summary": "s", "notes": [], "sources": []}
         return StepOutcome()
 
     result = Orchestrator(store, FakeAClient(), now=clock).run(
-        user_id="2", task_id="9", goal="action_items", plan=[PlanStep(1, "boundary", (), boundary_step)]
+        user_id="2", question=QUESTION, material_ids=[9],
+        plan=[PlanStep(1, "boundary", (), boundary_step)],
     )
 
     assert result.status == "succeeded"
@@ -95,7 +107,8 @@ def test_step_timeout_is_recorded_on_the_step(store: Store) -> None:
         return StepOutcome()
 
     result = Orchestrator(store, FakeAClient(), now=clock).run(
-        user_id="2", task_id="9", goal="action_items", plan=[PlanStep(1, "slow", (), slow_step)]
+        user_id="2", question=QUESTION, material_ids=[9],
+        plan=[PlanStep(1, "slow", (), slow_step)],
     )
 
     assert (result.status, result.error_code) == ("failed", "TIMEOUT")
@@ -107,7 +120,7 @@ def test_step_timeout_is_recorded_on_the_step(store: Store) -> None:
 def test_schema_invalid_fails_and_never_persists_artifact(store: Store) -> None:
     fake = FakeAClient(scenario="schema_invalid")
     orchestrator = Orchestrator(store, fake)
-    result = orchestrator.run(user_id="2", task_id="9", goal="action_items")
+    result = orchestrator.run(user_id="2", question=QUESTION, material_ids=[9])
 
     assert (result.status, result.error_code) == ("failed", "SCHEMA_INVALID")
     assert result.artifact is None
@@ -115,10 +128,10 @@ def test_schema_invalid_fails_and_never_persists_artifact(store: Store) -> None:
     assert session["status"] == "failed"
     assert store.get_meta(result.session_id, "artifact") is None
     assert store.get_meta(result.session_id, "llm_calls") == "1"  # 失败也要如实记 1 次调用
-    extract = [step for step in store.list_steps(result.session_id) if step["tool"] == "extract_actions"]
-    assert (extract[0]["status"], extract[0]["error_code"]) == ("failed", "SCHEMA_INVALID")
+    answer = [step for step in store.list_steps(result.session_id) if step["tool"] == "answer_question"]
+    assert (answer[0]["status"], answer[0]["error_code"]) == ("failed", "SCHEMA_INVALID")
 
-    second = orchestrator.run(user_id="2", task_id="9", goal="action_items")
+    second = orchestrator.run(user_id="2", question=QUESTION, material_ids=[9])
     assert second.session_id == result.session_id
     assert second.reused is True
     assert fake.chat_calls == 1  # 失败会话同样幂等，不重复花钱
@@ -126,7 +139,7 @@ def test_schema_invalid_fails_and_never_persists_artifact(store: Store) -> None:
 
 def test_chat_tool_failure_is_tool_failed(store: Store) -> None:
     result = Orchestrator(store, FakeAClient(scenario="tool_failed")).run(
-        user_id="2", task_id="9", goal="action_items"
+        user_id="2", question=QUESTION, material_ids=[9]
     )
     assert (result.status, result.error_code) == ("failed", "TOOL_FAILED")
     assert store.get_session(result.session_id)["status"] == "failed"
@@ -134,13 +147,13 @@ def test_chat_tool_failure_is_tool_failed(store: Store) -> None:
 
 def test_material_tool_failure_is_tool_failed(store: Store) -> None:
     result = Orchestrator(store, FakeAClient(scenario="material_failed")).run(
-        user_id="2", task_id="9", goal="action_items"
+        user_id="2", question=QUESTION, material_ids=[9]
     )
     assert (result.status, result.error_code) == ("failed", "TOOL_FAILED")
     steps = store.list_steps(result.session_id)
     assert len(steps) == 1
     assert (steps[0]["tool"], steps[0]["status"], steps[0]["error_code"]) == (
-        "get_material",
+        "load_materials",
         "failed",
         "TOOL_FAILED",
     )
@@ -148,42 +161,23 @@ def test_material_tool_failure_is_tool_failed(store: Store) -> None:
 
 def test_non_done_task_is_rejected(store: Store) -> None:
     result = Orchestrator(store, FakeAClient(scenario="task_not_done")).run(
-        user_id="2", task_id="9", goal="action_items"
+        user_id="2", question=QUESTION, material_ids=[9]
     )
     assert (result.status, result.error_code) == ("failed", "TOOL_FAILED")
-
-
-def test_siblings_failure_fails_session(store: Store) -> None:
-    """检索不可用时回退 list_siblings；回退失败仍按原语义 failed，绝不静默继续。"""
-    result = Orchestrator(store, FakeAClient(scenario="siblings_failed")).run(
-        user_id="2", task_id="9", goal="action_items"
-    )
-
-    assert (result.status, result.error_code) == ("failed", "TOOL_FAILED")
-    assert result.artifact is None
-    assert store.get_session(result.session_id)["status"] == "failed"
-    steps = {step["tool"]: step for step in store.list_steps(result.session_id)}
-    assert set(steps) == {"get_material", "search_related"}  # extract 不再执行
-    assert (steps["search_related"]["status"], steps["search_related"]["error_code"]) == (
-        "failed",
-        "TOOL_FAILED",
-    )
-    assert store.get_meta(result.session_id, "search_related_status") is None
 
 
 @pytest.mark.parametrize(
     ("scenario", "failed_tool"),
     [
-        ("material_timeout", "get_material"),
-        ("siblings_timeout", "search_related"),
-        ("chat_timeout", "extract_actions"),
+        ("material_timeout", "load_materials"),
+        ("chat_timeout", "answer_question"),
     ],
 )
 def test_tool_timeout_fails_step_and_session_with_timeout_code(
     store: Store, scenario: str, failed_tool: str
 ) -> None:
     result = Orchestrator(store, FakeAClient(scenario=scenario)).run(
-        user_id="2", task_id="9", goal="action_items"
+        user_id="2", question=QUESTION, material_ids=[9]
     )
 
     assert (result.status, result.error_code) == ("failed", "TIMEOUT")
@@ -193,27 +187,11 @@ def test_tool_timeout_fails_step_and_session_with_timeout_code(
     assert (steps[failed_tool]["status"], steps[failed_tool]["error_code"]) == ("failed", "TIMEOUT")
 
 
-def test_unsourced_action_item_is_dropped_and_never_stored(
-    store: Store, tmp_path, caplog: pytest.LogCaptureFixture
-) -> None:
-    with caplog.at_level(logging.WARNING, logger="agent.schema"):
-        result = Orchestrator(store, FakeAClient(scenario="no_source")).run(
-            user_id="2", task_id="9", goal="weekly"
-        )
-
-    assert result.status == "succeeded"
-    # 确定性复用：当前 2 条 todo + 跨材料最多 1 条（task 7 的未完成项）
-    assert len(result.artifact["action_items"]) == 3
-    assert all(
-        item["source_turn"] is not None or item["source_task_id"] is not None
-        for item in result.artifact["action_items"]
-    )
-    serialized = json.dumps(result.artifact, ensure_ascii=False)
-    assert "UNSOURCED_FABRICATED_ACTION" not in serialized
-    db_bytes = (tmp_path / "agent.db").read_bytes().decode("utf-8", errors="ignore")
-    assert "UNSOURCED_FABRICATED_ACTION" not in db_bytes
-    dropped = [record for record in caplog.records if record.getMessage() == "action_items_dropped"]
-    assert len(dropped) == 1 and dropped[0].dropped == 1
+def test_auto_retrieval_without_materials_client_fails(store: Store) -> None:
+    """不选材料却没有材料客户端：检索步骤失败，不静默继续。"""
+    result = Orchestrator(store, FakeAClient()).run(user_id="2", question=QUESTION)
+    assert (result.status, result.error_code) == ("failed", "TOOL_FAILED")
+    assert [step["tool"] for step in store.list_steps(result.session_id)] == ["retrieve_materials"]
 
 
 # ---------------------------------------------------------------- P6-Agent 页：错误保真
@@ -244,13 +222,13 @@ def test_a_business_rejections_are_passed_through_as_session_error_codes(
 ) -> None:
     """契约 §5.2：不能再把额度/模型/Key 拒绝显示成"读取材料失败"。"""
     fake = _RejectingChatFakeA(error)
-    result = Orchestrator(store, fake).run(user_id="2", task_id="9", goal="action_items")
+    result = Orchestrator(store, fake).run(user_id="2", question=QUESTION, material_ids=[9])
 
     assert (result.status, result.error_code) == ("failed", expected_code)
     assert result.artifact is None
     session = store.get_session(result.session_id)
     assert (session["status"], session["error_code"]) == ("failed", expected_code)
-    step = {s["tool"]: s for s in store.list_steps(result.session_id)}["extract_actions"]
+    step = {s["tool"]: s for s in store.list_steps(result.session_id)}["answer_question"]
     assert (step["status"], step["error_code"]) == ("failed", expected_code)
     # 额度/模型/Key 拒绝发生在模型调用之前：B 如实记 0 次（A 侧也未写 usage）
     assert store.get_meta(result.session_id, "llm_calls") in (None, "0")
@@ -260,8 +238,7 @@ def test_a_business_rejections_are_passed_through_as_session_error_codes(
 
 
 def test_execute_session_runs_a_queued_row_and_keeps_attempt(store: Store) -> None:
-    store.init()
-    store.create_session("s1", "2", "9", "action_items", attempt=2)
+    _queued(store, "s1", attempt=2)
     fake = FakeAClient()
 
     result = Orchestrator(store, fake).execute_session("s1")
@@ -287,15 +264,15 @@ def test_execute_session_rejects_unknown_id(store: Store) -> None:
 def test_failed_attempt_and_retry_attempt_are_separate_rows(store: Store) -> None:
     """失败会话保留；attempt=2 用新 session，互不覆盖（审计）。"""
     orchestrator = Orchestrator(store, FakeAClient(scenario="schema_invalid"))
-    failed = orchestrator.run(user_id="2", task_id="9", goal="action_items")
+    failed = orchestrator.run(user_id="2", question=QUESTION, material_ids=[9])
     assert (failed.status, failed.error_code) == ("failed", "SCHEMA_INVALID")
 
-    store.init()
-    store.create_session("retry1", "2", "9", "action_items", attempt=2)
+    _queued(store, "retry1", attempt=2)
     retried = Orchestrator(store, FakeAClient()).execute_session("retry1")
 
+    key = material_key([9], QUESTION)
     assert retried.status == "succeeded"
     assert store.get_session(failed.session_id)["status"] == "failed"
     assert store.get_session("retry1")["status"] == "succeeded"
-    assert store.find_by_key("2", "9", "action_items")["id"] == failed.session_id
-    assert store.latest_by_key("2", "9", "action_items")["id"] == "retry1"
+    assert store.find_by_key("2", key, "ask")["id"] == failed.session_id
+    assert store.latest_by_key("2", key, "ask")["id"] == "retry1"

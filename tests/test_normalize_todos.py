@@ -12,7 +12,7 @@ import pytest
 
 from app.a_client import AInternalClient
 from app.tools.material import GetMaterialTool
-from app.tools.normalize import pending_todos, structured_result
+from app.tools.normalize import structured_result
 
 TOKEN = "normalize-unit-test-token-0123456789"
 TASK_947_ACTION = "王五：直播预告文案周五之前肯定给客户，文案要先过法务"
@@ -28,22 +28,6 @@ def test_task_947_shape_extracts_who_and_strips_prefix() -> None:
         [{"action": TASK_947_ACTION, "owner": None, "deadline": None, "done": False}]
     )
     assert result == [{"action": TASK_947_BODY, "who": "王五", "when": None, "done": False}]
-
-
-def test_pending_todos_carries_cleaned_who_and_keeps_source_task_id() -> None:
-    todos = [
-        {"action": TASK_947_ACTION, "owner": None, "deadline": None, "done": False},
-        {"action": "王五：已完成的历史事项", "owner": None, "done": True},
-    ]
-    assert pending_todos(todos, "947") == [
-        {
-            "action": TASK_947_BODY,
-            "who": "王五",
-            "when": None,
-            "done": False,
-            "source_task_id": "947",
-        }
-    ]
 
 
 def test_prefix_wins_when_todo_has_no_owner_key_at_all() -> None:

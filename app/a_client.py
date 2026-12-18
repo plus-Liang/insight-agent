@@ -230,43 +230,6 @@ class AInternalClient:
             raise ABadResponseError("A internal result payload must be a JSON object")
         return {"task": task, "result": result}
 
-    def get_segments(
-        self, task_id: str | int, user_id: str | int, *, from_index: int = 1, count: int = 20
-    ) -> dict[str, Any]:
-        """D-370 受控读原文：读任务的一段片段窗口（A 侧 ≤20 段 / 4KB）。
-
-        返回 ``{"task_id","from","count","total","segments":[{text,speaker,line,start,end}],
-        "truncated","has_more"}``；只读本人任务，越权由 A 返 404。
-        """
-        safe_id = quote(str(task_id), safe="")
-        safe_from = max(1, int(from_index))
-        safe_count = max(1, min(20, int(count)))
-        payload = self._request(
-            "GET",
-            f"/api/v1/internal/agent/tasks/{safe_id}/segments",
-            user_id=user_id,
-            params={"from": safe_from, "count": safe_count},
-        )
-        if not isinstance(payload, dict):
-            raise ABadResponseError("A internal segments payload must be a JSON object")
-        return payload
-
-    def list_siblings(
-        self, task_id: str | int, user_id: str | int, *, limit: int = 5
-    ) -> list[dict[str, Any]]:
-        """同标签最近 N 条（A 侧限制 1..5）。"""
-        safe_limit = max(1, min(5, int(limit)))
-        safe_id = quote(str(task_id), safe="")
-        payload = self._request(
-            "GET",
-            f"/api/v1/internal/agent/tasks/{safe_id}/siblings",
-            user_id=user_id,
-            params={"limit": safe_limit},
-        )
-        if not isinstance(payload, list):
-            raise ABadResponseError("A internal siblings payload must be a JSON array")
-        return [item for item in payload if isinstance(item, dict)]
-
     def chat(
         self,
         *,

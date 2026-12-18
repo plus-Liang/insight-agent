@@ -1,6 +1,7 @@
 """P6-Agent 页：B sessions HTTP 契约（鉴权/校验/成功/白名单/幂等/隔离/不写回）。
 
 契约：``docs/项目/录音纪要平台/方案-Agent页接真实数据.md`` §3.3/§3.4/§4.1/§5/§7。
+只服务「问材料（ask）」：请求体是 question（+ 可选 material_ids / task_id）。
 不依赖 Docker/A：用注入的 ``runner``/``task_loader`` + ``ImmediateExecutor`` 钉住 HTTP 语义；
 真正的编排逻辑在 ``test_orchestrator*.py``，重试/并发/预检失败在 ``test_sessions_lifecycle.py``。
 """
@@ -12,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from app.api.sessions import ACTION_ITEM_KEYS, ARTIFACT_KEYS
+from app.api.sessions import ARTIFACT_KEYS
 from app.config import reset_settings_cache
 from app.orchestrator.store import Store
 from session_api_helpers import (
@@ -22,7 +23,7 @@ from session_api_helpers import (
     USER,
     done_loader,
     headers,
-    post_session,
+    post_ask,
     running_api,
     success_runner,
 )
@@ -39,16 +40,15 @@ def _service_token(monkeypatch) -> None:
 def test_endpoints_require_service_token_and_user_header(tmp_path) -> None:
     store = Store(tmp_path / "agent.db")
     with running_api(store, success_runner(store), done_loader()) as client:
-        missing = client.post("/api/v1/sessions", json={"user_id": USER, "task_id": 951,
-                                                       "goal": "action_items"})
+        missing = client.post("/api/v1/sessions", json={"user_id": USER, "question": "q"})
         wrong = client.post(
             "/api/v1/sessions",
-            json={"user_id": USER, "task_id": 951, "goal": "action_items"},
+            json={"user_id": USER, "question": "q"},
             headers={"X-Agent-Token": "wrong-token", "X-User-Id": str(USER)},
         )
         no_user = client.post(
             "/api/v1/sessions",
-            json={"user_id": USER, "task_id": 951, "goal": "action_items"},
+            json={"user_id": USER, "question": "q"},
             headers={"X-Agent-Token": TOKEN},
         )
 
@@ -65,7 +65,7 @@ def test_missing_service_token_disables_endpoints(monkeypatch, tmp_path) -> None
     reset_settings_cache()
     store = Store(tmp_path / "agent.db")
     with running_api(store, success_runner(store), done_loader()) as client:
-        response = post_session(client)
+        response = post_ask(client, material_ids=[951])
     assert response.status_code == 503
     assert response.json()["code"] == "AGENT_INTERNAL_DISABLED"
 
@@ -73,31 +73,36 @@ def test_missing_service_token_disables_endpoints(monkeypatch, tmp_path) -> None
 def test_body_validation_and_goal_whitelist(tmp_path) -> None:
     store = Store(tmp_path / "agent.db")
     with running_api(store, success_runner(store), done_loader()) as client:
-        mismatch = post_session(client, user_id=USER + 1, request_headers=headers(USER))
-        bad_goal = post_session(client, goal="chat")
-        malformed = client.post(
+        mismatch = post_ask(client, material_ids=[951], user_id=USER + 1, request_headers=headers(USER))
+        bad_goal = client.post(
             "/api/v1/sessions",
-            json={"user_id": USER, "task_id": "abc", "goal": "action_items"},
+            json={"user_id": USER, "question": "q", "goal": "action_items"},
+            headers=headers(),
+        )
+        no_question = client.post(
+            "/api/v1/sessions",
+            json={"user_id": USER, "task_id": 951},
             headers=headers(),
         )
 
     assert (mismatch.status_code, mismatch.json()["code"]) == (400, "INVALID_PARAM")
     assert (bad_goal.status_code, bad_goal.json()["code"]) == (400, "UNSUPPORTED_GOAL")
-    assert (malformed.status_code, malformed.json()["code"]) == (400, "INVALID_PARAM")
-    assert "detail" not in malformed.json()  # 不回显 FastAPI 校验细节
+    assert (no_question.status_code, no_question.json()["code"]) == (400, "INVALID_PARAM")
+    assert "detail" not in no_question.json()  # 不回显 FastAPI 校验细节
 
 
 def test_create_accepts_202_then_get_returns_whitelisted_payload(tmp_path) -> None:
     store = Store(tmp_path / "agent.db")
     with running_api(store, success_runner(store), done_loader()) as client:
-        created = post_session(client)
+        created = post_ask(client, material_ids=[951])
         assert created.status_code == 202, created.text
         accepted = created.json()
         assert set(accepted) == PAYLOAD_KEYS
         assert accepted["status"] == "queued"  # 受理快照，执行在后台
         assert accepted["attempt"] == 1
         assert accepted["reused"] is False
-        assert accepted["task_id"] == 951
+        assert accepted["goal"] == "ask"
+        assert accepted["task_id"] is None  # ask 没有单一锚点材料对外
         session_id = accepted["session_id"]
         assert re.fullmatch(r"[0-9a-f]{32}", session_id)
 
@@ -113,12 +118,10 @@ def test_create_accepts_202_then_get_returns_whitelisted_payload(tmp_path) -> No
         artifact = payload["artifact"]
         assert set(artifact) == set(ARTIFACT_KEYS)
         assert "model_comment" not in artifact  # 多余键被丢弃
-        assert len(artifact["action_items"]) == 2
-        for item in artifact["action_items"]:
-            assert set(item) == set(ACTION_ITEM_KEYS)
-        first, second = artifact["action_items"]
-        assert (first["who"], first["when"], first["source_task_id"]) == ("张三", "周五", "951")
-        assert (second["who"], second["when"]) == (None, None)  # 不猜
+        assert "action_items" not in artifact
+        assert artifact["sources"] == [
+            {"task_id": 951, "turn": 2, "quote": "预算周五前给"}
+        ]
         assert payload["source_task_ids"] == [951]
         assert payload["stats"]["llm_calls"] == 1
         assert payload["stats"]["total_tokens"] == 321
@@ -135,7 +138,7 @@ def test_create_stores_conversation_id_meta(tmp_path) -> None:
     """D-376：POST 带 conversation_id → 落 run_meta，供追问时读历史。"""
     store = Store(tmp_path / "agent.db")
     with running_api(store, success_runner(store), done_loader()) as client:
-        created = post_session(client, conversation_id="c-test-1")
+        created = post_ask(client, material_ids=[951], conversation_id="c-test-1")
         assert created.status_code == 202, created.text
         session_id = created.json()["session_id"]
         assert store.get_meta(session_id, "conversation_id") == "c-test-1"
@@ -145,11 +148,7 @@ def test_create_auto_session_without_materials(tmp_path) -> None:
     """D-381：只给问题（不选材料）也能起会话，键是 auto|q<hex>。"""
     store = Store(tmp_path / "agent.db")
     with running_api(store, success_runner(store), done_loader()) as client:
-        created = client.post(
-            "/api/v1/sessions",
-            json={"user_id": USER, "question": "上次复盘会的结论是什么？", "goal": "ask"},
-            headers=headers(),
-        )
+        created = post_ask(client, question="上次复盘会的结论是什么？")
         assert created.status_code == 202, created.text
         session_id = created.json()["session_id"]
         session = store.get_session(session_id)
@@ -157,12 +156,25 @@ def test_create_auto_session_without_materials(tmp_path) -> None:
         assert store.get_meta(session_id, "question")
 
 
+def test_task_id_with_question_is_a_single_material_ask(tmp_path) -> None:
+    store = Store(tmp_path / "agent.db")
+    with running_api(store, success_runner(store), done_loader()) as client:
+        created = client.post(
+            "/api/v1/sessions",
+            json={"user_id": USER, "task_id": 951, "question": "这份材料的结论？"},
+            headers=headers(),
+        )
+        assert created.status_code == 202, created.text
+        session_id = created.json()["session_id"]
+    assert store.get_meta(session_id, "material_ids") == '["951"]'
+
+
 def test_same_key_is_idempotent_and_reports_reused(tmp_path) -> None:
     store = Store(tmp_path / "agent.db")
     with running_api(store, success_runner(store), done_loader()) as client:
-        first = post_session(client)
+        first = post_ask(client, material_ids=[951])
         session_id = first.json()["session_id"]
-        second = post_session(client)
+        second = post_ask(client, material_ids=[951])
         steps = store.list_steps(session_id)
 
     assert second.status_code == 200  # 已终态：直接复用
@@ -176,7 +188,7 @@ def test_same_key_is_idempotent_and_reports_reused(tmp_path) -> None:
 def test_get_is_scoped_to_the_caller_user(tmp_path) -> None:
     store = Store(tmp_path / "agent.db")
     with running_api(store, success_runner(store), done_loader()) as client:
-        session_id = post_session(client).json()["session_id"]
+        session_id = post_ask(client, material_ids=[951]).json()["session_id"]
         other = client.get(f"/api/v1/sessions/{session_id}", headers=headers(USER + 1))
         unknown = client.get(f"/api/v1/sessions/{'0' * 32}", headers=headers())
         malformed = client.get("/api/v1/sessions/not-a-session", headers=headers())
@@ -199,7 +211,7 @@ def test_get_on_fresh_database_is_404_not_500(tmp_path) -> None:
 
 
 def test_request_path_never_writes_candidates_or_todos() -> None:
-    """契约 §7：B 的请求链不得调用 candidates/todos；写回只在人工确认的 P5-C6。"""
+    """契约 §7：B 的请求链不得调用 candidates/todos。"""
     request_path_files = [
         REPO_ROOT / "app" / "api" / "sessions.py",
         REPO_ROOT / "app" / "orchestrator" / "runner.py",
@@ -213,7 +225,3 @@ def test_request_path_never_writes_candidates_or_todos() -> None:
         text = path.read_text(encoding="utf-8")
         assert "/internal/agent/candidates" not in text, path
         assert "/internal/agent/todos" not in text, path
-
-    # 正向对照：deliver.py 仍是唯一持有 candidates 路径的模块（手工 CLI，不在请求链）
-    deliver_text = (REPO_ROOT / "app" / "deliver.py").read_text(encoding="utf-8")
-    assert "/internal/agent/candidates" in deliver_text

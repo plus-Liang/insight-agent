@@ -1,4 +1,7 @@
-"""CLI：``python -m app.cli run`` 正例（成功/幂等）与反例（失败 exit≠0）。"""
+"""CLI：``python -m app.cli run`` 正例（成功/幂等）与反例（失败 exit≠0）。
+
+只服务「问材料（ask）」：``--question`` 必填，``--materials`` 可选。
+"""
 
 from __future__ import annotations
 
@@ -12,6 +15,8 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SESSION_LINE = re.compile(r"^session_id: ([0-9a-f]+)$", re.MULTILINE)
+QUESTION = "这两份材料的共同点是什么？"
+ASK_ARGS = ("run", "--goal", "ask", "--question", QUESTION, "--materials", "9")
 
 
 def _run_cli(
@@ -43,78 +48,68 @@ def _steps_count(db_path: Path) -> int:
         return conn.execute("SELECT COUNT(*) FROM step").fetchone()[0]
 
 
+def _artifact_from(stdout: str) -> dict:
+    return json.loads(stdout.split("artifact:\n", 1)[1])
+
+
 def test_cli_success_then_idempotent_second_run(tmp_path: Path) -> None:
-    first = _run_cli(tmp_path, "run", "--task", "1", "--goal", "weekly", "--fake-a")
+    first = _run_cli(tmp_path, *ASK_ARGS, "--fake-a")
     assert first.returncode == 0, first.stderr
     assert first.stdout.startswith("succeeded\n")
     assert "artifact:" in first.stdout
-    assert '"action_items"' in first.stdout
-    assert '"source_task_id": "7"' in first.stdout
+    artifact = _artifact_from(first.stdout)
+    assert set(artifact) == {"summary", "notes", "sources"}
+    assert "action_items" not in first.stdout
     first_session = SESSION_LINE.search(first.stdout).group(1)
-    assert _steps_count(tmp_path / "agent.db") == 4
+    assert _steps_count(tmp_path / "agent.db") == 3
 
-    second = _run_cli(tmp_path, "run", "--task", "1", "--goal", "weekly", "--fake-a")
+    second = _run_cli(tmp_path, *ASK_ARGS, "--fake-a")
     assert second.returncode == 0, second.stderr
     assert second.stdout.startswith("succeeded\n")
     assert SESSION_LINE.search(second.stdout).group(1) == first_session
     assert "reused: true" in second.stdout
     assert "llm_calls: 1" in second.stdout
-    assert _steps_count(tmp_path / "agent.db") == 4  # 没有新增 step / LLM 调用
+    assert _steps_count(tmp_path / "agent.db") == 3  # 没有新增 step / LLM 调用
 
 
 def test_cli_failure_prints_reason_and_nonzero_exit(tmp_path: Path) -> None:
-    first = _run_cli(tmp_path, "run", "--task", "1", "--goal", "action_items", "--fake-a", "schema_invalid")
+    first = _run_cli(tmp_path, *ASK_ARGS, "--fake-a", "schema_invalid")
     assert first.returncode == 1
     assert first.stdout.startswith("failed\n")
     assert "error_code: SCHEMA_INVALID" in first.stdout
     assert "reason:" in first.stdout
     first_session = SESSION_LINE.search(first.stdout).group(1)
-    assert _steps_count(tmp_path / "agent.db") == 3  # 前三步执行到 extract 失败
+    assert _steps_count(tmp_path / "agent.db") == 2  # 材料读取成功、问答失败
 
-    second = _run_cli(tmp_path, "run", "--task", "1", "--goal", "action_items", "--fake-a", "schema_invalid")
+    second = _run_cli(tmp_path, *ASK_ARGS, "--fake-a", "schema_invalid")
     assert second.returncode == 1
     assert SESSION_LINE.search(second.stdout).group(1) == first_session
     assert "reused: true" in second.stdout
-    assert _steps_count(tmp_path / "agent.db") == 3
+    assert _steps_count(tmp_path / "agent.db") == 2
 
 
 def test_cli_requires_token_for_real_a(tmp_path: Path) -> None:
-    result = _run_cli(tmp_path, "run", "--task", "1", "--goal", "weekly")
+    result = _run_cli(tmp_path, "run", "--goal", "ask", "--question", QUESTION)
     assert result.returncode == 1
     assert result.stdout.startswith("failed\n")
     assert "AGENT_INTERNAL_TOKEN" in result.stdout
 
 
 def test_cli_rejects_unknown_goal(tmp_path: Path) -> None:
-    result = _run_cli(tmp_path, "run", "--task", "1", "--goal", "nope", "--fake-a")
+    result = _run_cli(tmp_path, "run", "--goal", "nope", "--question", QUESTION, "--fake-a")
     assert result.returncode == 2
     assert "invalid choice" in result.stderr
 
 
-def _artifact_from(stdout: str) -> dict:
-    return json.loads(stdout.split("artifact:\n", 1)[1])
-
-
-def test_cli_cross_material_second_task_carries_first_pending_todo(tmp_path: Path) -> None:
-    first = _run_cli(tmp_path, "run", "--task", "1", "--goal", "weekly", "--fake-a", "cross_material")
-    assert first.returncode == 0, first.stderr
-    first_artifact = _artifact_from(first.stdout)
-    assert all(item["what"] != "已完成的历史事项" for item in first_artifact["action_items"])
-
-    second = _run_cli(tmp_path, "run", "--task", "2", "--goal", "weekly", "--fake-a", "cross_material")
-    assert second.returncode == 0, second.stderr
-    second_artifact = _artifact_from(second.stdout)
-    carried = [item for item in second_artifact["action_items"] if item["source_task_id"] == "1"]
-    carried_todo = next(item for item in carried if item["what"] == "补发上周纪要")
-    assert (carried_todo["who"], carried_todo["when"]) == ("李四", "周一")
-    assert all(item["what"] != "已完成的历史事项" for item in second_artifact["action_items"])
-    assert "FULL_TRANSCRIPT_MARKER" not in second.stdout
-    db_bytes = (tmp_path / "agent.db").read_bytes().decode("utf-8", errors="ignore")
-    assert "FULL_TRANSCRIPT_MARKER" not in db_bytes
+def test_cli_auto_retrieval_needs_a_materials_client(tmp_path: Path) -> None:
+    """不选材料走自动检索；fake-a 没有材料客户端 → 明确失败，不静默。"""
+    result = _run_cli(tmp_path, "run", "--goal", "ask", "--question", QUESTION, "--fake-a")
+    assert result.returncode == 1
+    assert "error_code: TOOL_FAILED" in result.stdout
 
 
 def test_cli_logs_are_single_line_json_without_secrets(tmp_path: Path) -> None:
-    result = _run_cli(tmp_path, "run", "--task", "1", "--goal", "action_items", "--fake-a")
+    result = _run_cli(tmp_path, *ASK_ARGS, "--fake-a")
     assert result.returncode == 0
     lines = [line for line in result.stderr.splitlines() if line.strip()]
     assert lines
@@ -131,15 +126,13 @@ def test_agent_cli_alias_forwards_to_app_cli(tmp_path: Path) -> None:
     assert help_result.returncode == 0, help_result.stderr
     assert "run" in help_result.stdout
 
-    alias = _run_cli(
-        tmp_path, "run", "--task", "1", "--goal", "action_items", "--fake-a", module="agent.cli"
-    )
+    alias = _run_cli(tmp_path, *ASK_ARGS, "--fake-a", module="agent.cli")
     assert alias.returncode == 0, alias.stderr
     assert alias.stdout.startswith("succeeded\n")
     alias_session = SESSION_LINE.search(alias.stdout).group(1)
 
-    canonical = _run_cli(tmp_path, "run", "--task", "1", "--goal", "action_items", "--fake-a")
+    canonical = _run_cli(tmp_path, *ASK_ARGS, "--fake-a")
     assert canonical.returncode == 0, canonical.stderr
     assert SESSION_LINE.search(canonical.stdout).group(1) == alias_session
     assert "reused: true" in canonical.stdout
-    assert _steps_count(tmp_path / "agent.db") == 4
+    assert _steps_count(tmp_path / "agent.db") == 3

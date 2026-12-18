@@ -1,8 +1,8 @@
 """P3b 知识库提示词：LLM **只**依据检索到的 top 5 结构化材料回答。
 
-与既有 goal 模板分开存放（``app.orchestrator.prompts`` 的单材料/多选模板零改动）：
+与 ``app.orchestrator.prompts`` 的问答模板分开存放（互不覆盖）：
 知识库没有用户勾选的材料，只有 BM25 命中的 5 条结构化摘要，输出契约也更窄
-（``answer`` + ``sources[task_id,quote]``，不产出行动项）。
+（``answer`` + ``sources[task_id,quote]``）。
 """
 
 from __future__ import annotations

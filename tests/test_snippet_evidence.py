@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 from app.a_client import AInternalClient
-from app.orchestrator.context import build_context
+from app.orchestrator.context import build_multi_context
 from app.orchestrator.prompts import GOALS, build_messages, template_for
 from app.tools.material import GetMaterialTool
 from app.tools.normalize import structured_result
@@ -108,11 +108,11 @@ def test_context_passes_structured_snippets_through() -> None:
             ],
         }
     )
-    context = build_context(task_id="9", goal="action_items", material=material, siblings=[])
-    assert context["snippets"] == [
-        {"text": "客户提到延迟", "speaker": "张三", "line": 12},
-        "纯字符串片段",
-        "只有文本",
+    context = build_multi_context([material], "客户反馈怎么说的？")
+    assert context["materials"][0]["snippets"] == [
+        {"index": 1, "text": "客户提到延迟", "speaker": "张三", "line": 12},
+        {"index": 2, "text": "纯字符串片段"},
+        {"index": 3, "text": "只有文本"},
     ]
 
 
@@ -128,11 +128,10 @@ def test_context_drops_unknown_snippet_keys_and_caps_three() -> None:
         }
         for index in range(1, 5)
     ]
-    context = build_context(
-        task_id="9", goal="weekly", material=_material({"snippets": raw}), siblings=[]
-    )
-    assert len(context["snippets"]) == 3
-    assert all(set(snippet) == {"text", "speaker", "line"} for snippet in context["snippets"])
+    context = build_multi_context([_material({"snippets": raw})], "q")
+    snippets = context["materials"][0]["snippets"]
+    assert len(snippets) == 3
+    assert all(set(snippet) == {"index", "text", "speaker", "line"} for snippet in snippets)
     dumped = json.dumps(context, ensure_ascii=False)
     assert FULL_TRANSCRIPT not in dumped
     assert "transcript" not in dumped
@@ -143,8 +142,8 @@ def test_context_clips_text_and_speaker_again() -> None:
     material = _material(
         {"snippets": [{"text": "y" * 900, "speaker": "李" * 40, "line": 2}]}
     )
-    context = build_context(task_id="9", goal="study_plan", material=material, siblings=[])
-    [snippet] = context["snippets"]
+    context = build_multi_context([material], "q")
+    [snippet] = context["materials"][0]["snippets"]
     assert len(snippet["text"]) == 500
     assert snippet["speaker"] == "李" * 32
     assert snippet["line"] == 2
@@ -184,27 +183,28 @@ def test_tool_normalized_material_keeps_evidence_and_never_leaks_transcript() ->
 
     expected = [{"text": "预算周五前给", "speaker": "张三", "line": 3}]
     assert material["result"]["snippets"] == expected
-    context = build_context(task_id="9", goal="action_items", material=material, siblings=[])
-    assert context["snippets"] == expected
+    context = build_multi_context([material], "预算怎么定的？")
+    assert context["materials"][0]["snippets"] == [{"index": 1, **expected[0]}]
     assert FULL_TRANSCRIPT not in json.dumps(context, ensure_ascii=False)
-    payload = json.loads(build_messages("action_items", context)[1]["content"])
-    assert payload["snippets"] == expected
+    payload = json.loads(build_messages("ask", context)[1]["content"])
+    assert payload["materials"][0]["snippets"] == [{"index": 1, **expected[0]}]
 
 
 # ---------------------------------------------------------------- prompts
 
 
 def test_prompt_marks_speaker_line_as_evidence_without_changing_contract() -> None:
-    for goal in GOALS:
-        template = template_for(goal)
-        assert "evidence positions" in template
-        assert "snippets[].speaker" in template
-        assert "snippets[].line" in template
-        assert "never turn a line" in template
-        assert "never invent a" in template
-        # 输出契约未变：仍是 summary/action_items/notes，没有新增字段
-        assert '"summary": "one-paragraph summary' in template
-        assert '"action_items": [' in template
-        assert '"notes": [' in template
-        assert '"snippets": [' not in template
-        assert '"speaker":' not in template
+    assert GOALS == ("ask",)
+    template = template_for("ask")
+    assert "evidence positions" in template
+    assert "snippets[].speaker" in template
+    assert "snippets[].line" in template
+    assert "Never turn a line number" in template
+    assert "Never invent a task id" in template
+    # 输出契约：summary/notes/sources，没有行动项，也没有把片段结构暴露成输出字段
+    assert '"summary": "the direct answer' in template
+    assert '"sources": [' in template
+    assert '"notes": [' in template
+    assert "action_items" not in template
+    assert '"snippets": [' not in template
+    assert '"speaker":' not in template

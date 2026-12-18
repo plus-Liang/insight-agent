@@ -67,7 +67,7 @@ class _Stub(StepExecutionMixin):
         self.materials_client = materials
         self.store = store
         self.log = _Log()
-        self.extract_actions_tool = None  # 分流/闸都不需要模型
+        self.client = None  # 分流/闸都不需要模型
 
     def _select_relevant(self, ctx, candidates):  # type: ignore[override]
         return [str(candidates[0].get("task_id"))]

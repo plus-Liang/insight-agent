@@ -30,16 +30,11 @@ class _FakeClient:
         return ChatResult(content=self.content, model="fake")
 
 
-class _FakeTool:
-    def __init__(self, client) -> None:
-        self._client = client
-
-
 class _Stub(StepExecutionMixin):
-    """只装 ``_classify_intent`` 需要的两个依赖（工具客户端 + 日志）。"""
+    """只装 ``_classify_intent`` 需要的两个依赖（A 客户端 + 日志）。"""
 
     def __init__(self, client=None) -> None:
-        self.extract_actions_tool = _FakeTool(client)
+        self.client = client
         self.log = _FakeLog()
 
 
@@ -192,7 +187,6 @@ def test_chat_short_circuits_retrieval_and_leaves_no_sources() -> None:
 
     assert ctx.artifact is not None
     assert ctx.artifact["sources"] == []
-    assert ctx.artifact["action_items"] == []
     assert ctx.material_ids == []
 
 

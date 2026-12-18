@@ -3,7 +3,7 @@
 数据口径：
 - ``total_tokens``：优先显式传入（编排内存里最权威），否则读 ``run_meta.total_tokens``，
   最后回退到 step.tokens 之和；
-- ``llm_calls``：同上，回退到 ``extract_actions`` 成功步数；
+- ``llm_calls``：同上，回退到 ``answer_question`` 成功步数；
 - ``by_tool``：按 step.tool 聚合 tokens，只用于本地观测。
 """
 
@@ -83,7 +83,7 @@ class ReportUsageTool:
             resolved_calls = sum(
                 1
                 for row in rows
-                if row.get("tool") == "extract_actions" and row.get("status") == "succeeded"
+                if row.get("tool") == "answer_question" and row.get("status") == "succeeded"
             )
         return UsageReport(
             session_id=session_id,

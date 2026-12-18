@@ -1,8 +1,8 @@
-"""最小 MCP stdio server：只暴露 3 个**只读**工具。
+"""最小 MCP stdio server：只暴露 1 个**只读**工具。
 
-- ``get_material`` / ``list_siblings`` / ``get_actions`` 走 ``app.tools`` 同一层实现；
+- ``get_material`` 走 ``app.tools`` 同一层实现；
 - 只实现 ``initialize`` / ``tools/list`` / ``tools/call``（外加 ``ping``）；
-- **不监听端口、不写 SQLite、不暴露任何写工具**（写回 A 的 todos 属 C6）；
+- **不监听端口、不写 SQLite、不暴露任何写工具**；
 - stdout 只输出 JSON-RPC 单行，日志一律走 stderr。
 
 ``python -m app.mcp --list`` 只列工具，不构造 A 客户端、不要求 token。
@@ -20,12 +20,10 @@ from app import __version__
 from app.a_client import DEFAULT_TIMEOUT_S, AInternalClient
 from app.config import ConfigError, get_settings, require_a_base_url, require_internal_token
 from app.log import configure_logging, get_logger
-from app.tools.actions import ExtractActionsTool
 from app.tools.material import GetMaterialTool
-from app.tools.siblings import ListSiblingsTool
 
 PROTOCOL_VERSION = "2024-11-05"
-READ_ONLY_TOOL_NAMES = ("get_material", "list_siblings", "get_actions")
+READ_ONLY_TOOL_NAMES = ("get_material",)
 
 _STR = {"type": "string"}
 
@@ -35,7 +33,7 @@ class InvalidParamsError(ValueError):
 
 
 def tool_specs() -> list[dict[str, Any]]:
-    """MCP tools/list 的固定清单：只有 3 个只读工具。"""
+    """MCP tools/list 的固定清单：只有 1 个只读工具（问材料链路共用）。"""
     return [
         {
             "name": "get_material",
@@ -43,40 +41,6 @@ def tool_specs() -> list[dict[str, Any]]:
             "inputSchema": {
                 "type": "object",
                 "properties": {"task_id": _STR, "user_id": _STR},
-                "required": ["task_id", "user_id"],
-                "additionalProperties": False,
-            },
-            "annotations": {"readOnlyHint": True},
-        },
-        {
-            "name": "list_siblings",
-            "description": "List up to 5 same-tag materials with summaries and unfinished todos only.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "task_id": _STR,
-                    "user_id": _STR,
-                    "limit": {"type": "integer", "minimum": 1, "maximum": 5, "default": 5},
-                },
-                "required": ["task_id", "user_id"],
-                "additionalProperties": False,
-            },
-            "annotations": {"readOnlyHint": True},
-        },
-        {
-            "name": "get_actions",
-            "description": "Extract schema-validated action items via A's internal LLM proxy (read-only).",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "task_id": _STR,
-                    "user_id": _STR,
-                    "goal": {
-                        "type": "string",
-                        "enum": ["action_items", "weekly", "study_plan"],
-                        "default": "action_items",
-                    },
-                },
                 "required": ["task_id", "user_id"],
                 "additionalProperties": False,
             },
@@ -122,8 +86,6 @@ class McpServer:
         self.client = client
         self.server_name = server_name
         self.get_material = GetMaterialTool(client)
-        self.list_siblings = ListSiblingsTool(client)
-        self.extract_actions = ExtractActionsTool(client)
         self.log = get_logger("mcp")
 
     # ---------------- JSON-RPC ----------------
@@ -178,18 +140,7 @@ class McpServer:
         user_id = _required(arguments, "user_id")
         if name == "get_material":
             return self.get_material.run(task_id, user_id)
-        if name == "list_siblings":
-            limit = arguments.get("limit", 5)
-            if not isinstance(limit, int) or isinstance(limit, bool):
-                raise InvalidParamsError("limit must be an integer")
-            return self.list_siblings.run(task_id, user_id, limit=limit)
-        goal = arguments.get("goal", "action_items")
-        if not isinstance(goal, str):
-            raise InvalidParamsError("goal must be a string")
-        material = self.get_material.run(task_id, user_id)
-        siblings = self.list_siblings.run(task_id, user_id, limit=5)
-        result = self.extract_actions.run(material, siblings, goal, user_id=user_id)
-        return result.artifact
+        raise InvalidParamsError("unknown tool")
 
     # ---------------- stdio transport ----------------
 

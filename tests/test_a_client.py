@@ -57,23 +57,6 @@ def test_get_material_combines_task_and_result_and_sends_headers() -> None:
         assert request.headers["X-User-Id"] == "2"
 
 
-def test_list_siblings_caps_limit_and_returns_objects() -> None:
-    captured: dict[str, str] = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        captured.update(dict(request.url.params))
-        return httpx.Response(200, json=[{"task_id": 7}, "junk", {"task_id": 6}])
-
-    client = _client(handler)
-    try:
-        siblings = client.list_siblings("9", "2", limit=99)
-    finally:
-        client.close()
-
-    assert captured == {"limit": "5"}
-    assert [item["task_id"] for item in siblings] == [7, 6]
-
-
 def test_chat_builds_bounded_body_and_parses_usage() -> None:
     captured: dict = {}
 

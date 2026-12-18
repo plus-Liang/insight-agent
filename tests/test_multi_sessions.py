@@ -39,7 +39,6 @@ MATERIAL_C = 953
 
 MULTI_ARTIFACT = {
     "summary": "两条材料的共同点是都在推进同一件事；差异在负责人与截止时间。",
-    "action_items": [],
     "notes": ["仅依据结构化摘要与要点"],
     "sources": [
         {"task_id": MATERIAL_A, "turn": 2, "quote": "预算周五前给"},
@@ -136,8 +135,8 @@ def test_create_multi_accepts_202_and_returns_whitelisted_payload(tmp_path) -> N
     assert "transcript" not in json.dumps(payload, ensure_ascii=False)
 
 
-def test_multi_artifact_empty_sources_keeps_three_key_shape(tmp_path) -> None:
-    """没有可引用来源时不凭空多一个 sources 键（旧页面形状不变）。"""
+def test_multi_artifact_empty_sources_keeps_summary_and_notes(tmp_path) -> None:
+    """没有可引用来源时不凭空多一个 sources 键。"""
     store = Store(tmp_path / "agent.db")
 
     def runner(session_id: str) -> None:
@@ -145,7 +144,7 @@ def test_multi_artifact_empty_sources_keeps_three_key_shape(tmp_path) -> None:
         store.set_meta(
             session_id,
             "artifact",
-            json.dumps({"summary": "回答", "action_items": [], "notes": [], "sources": []}),
+            json.dumps({"summary": "回答", "notes": [], "sources": []}),
         )
         store.finish(session_id, "succeeded")
 
@@ -153,7 +152,7 @@ def test_multi_artifact_empty_sources_keeps_three_key_shape(tmp_path) -> None:
         session_id = post_multi(client, material_ids=[MATERIAL_A]).json()["session_id"]
         payload = client.get(f"/api/v1/sessions/{session_id}", headers=headers()).json()
 
-    assert set(payload["artifact"]) == {"summary", "action_items", "notes"}
+    assert set(payload["artifact"]) == {"summary", "notes"}
 
 
 # ---------------------------------------------------------------- 入参矩阵
@@ -189,8 +188,9 @@ def test_rejects_duplicates_empty_and_mixed_shapes(tmp_path) -> None:
             headers=headers(),
         )
 
-    for response in (duplicate, empty, blank_question, long_question, mixed, wrong_goal):
+    for response in (duplicate, empty, blank_question, long_question, mixed):
         assert (response.status_code, response.json()["code"]) == (400, "INVALID_PARAM"), response.text
+    assert (wrong_goal.status_code, wrong_goal.json()["code"]) == (400, "UNSUPPORTED_GOAL")
 
 
 def test_rejects_material_that_is_not_done_or_not_owned(tmp_path) -> None:
@@ -336,22 +336,23 @@ def test_material_key_includes_question_fingerprint() -> None:
     assert parse_material_ids("951") == []  # 单材料键不被误认为多选
 
 
-def test_single_material_payload_is_unchanged(tmp_path) -> None:
-    """单材料 payload 的 task_id / source_task_ids 口径不变（回归哨兵）。"""
+def test_ask_payload_uses_material_ids_and_sources(tmp_path) -> None:
+    """ask 会话的对外 task_id 为 null，来源由选中材料 + artifact.sources 派生。"""
     store = Store(tmp_path / "agent.db")
     store.init()
-    session, _ = store.create_session("a" * 32, str(USER), "951", "action_items")
+    key = material_key([951], "问题")
+    session, _ = store.create_session("a" * 32, str(USER), key, GOAL_ASK)
     payload = build_payload(store, session, reused=False)
-    assert payload["task_id"] == 951
+    assert payload["task_id"] is None
     assert payload["source_task_ids"] == [951]
-    assert payload["goal"] == "action_items"
+    assert payload["goal"] == GOAL_ASK
 
 
-def test_ask_template_is_not_part_of_single_material_goals() -> None:
+def test_only_ask_goal_is_supported() -> None:
     from app.orchestrator.prompts import is_ask_goal, is_supported_goal, template_for
 
     assert is_ask_goal(GOAL_ASK) is True
-    assert is_supported_goal(GOAL_ASK) is False  # 单材料三 goal 白名单不变
+    assert is_supported_goal(GOAL_ASK) is True
     assert "cross-material answerer" in template_for(GOAL_ASK)
     for goal in ("action_items", "weekly", "study_plan"):
-        assert "cross-material answerer" not in template_for(goal)
+        assert is_supported_goal(goal) is False

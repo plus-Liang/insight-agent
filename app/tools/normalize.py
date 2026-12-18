@@ -1,10 +1,9 @@
 """工具输出的字段白名单。
 
 A 的 internal result 端点按契约不返回 transcript，但 B **不依赖上游永远正确**：
-本模块按白名单重建 task/result/sibling，任何未列出的键（transcript/raw_text/...）
-一律丢弃。跨材料 todos 只保留 ``done is not True`` 的未完成项，并补上
-``source_task_id``，保证行动项能溯源到具体历史任务。snippets 额外保留 A 提供的
-``speaker``/``line`` 证据位置（其余键仍丢弃），无证据时退化为纯字符串。
+本模块按白名单重建 task/result，任何未列出的键（transcript/raw_text/...）一律丢弃。
+snippets 额外保留 A 提供的 ``speaker``/``line`` 证据位置（其余键仍丢弃），
+无证据时退化为纯字符串。
 """
 
 from __future__ import annotations
@@ -12,7 +11,6 @@ from __future__ import annotations
 import re
 from typing import Any
 
-MAX_SIBLINGS = 5
 MAX_SNIPPETS = 3
 SNIPPET_CHARS = 500
 MAX_SPEAKER_CHARS = 32
@@ -209,65 +207,9 @@ def _todos(value: Any) -> list[dict[str, Any]]:
     return result
 
 
-def pending_todos(value: Any, source_task_id: str) -> list[dict[str, Any]]:
-    """跨材料只带未完成待办（``done is True`` 的历史事项直接丢弃）。
-
-    ``source_task_id`` 优先用 todo 自带的，否则用所属 sibling 的 task_id；who/what
-    原样保留（只做去空白/长度裁剪），保证与原文一致、可逐条溯源。
-    """
-    result: list[dict[str, Any]] = []
-    for todo in _todos(value):
-        if todo.get("done") is True:
-            continue
-        action = _text(todo.get("action")) or _text(todo.get("what"))
-        if action is None:
-            continue
-        own_source = _task_id(todo.get("source_task_id")) or source_task_id
-        item: dict[str, Any] = {
-            "action": action,
-            "who": _text(todo.get("who")),
-            "when": _text(todo.get("when")),
-            "done": False,
-            "source_task_id": own_source,
-        }
-        source_turn = todo.get("source_turn")
-        if isinstance(source_turn, (int, str)) and not isinstance(source_turn, bool):
-            item["source_turn"] = source_turn
-        result.append(item)
-    return result
-
-
 def normalize_material(material: Any) -> dict[str, Any]:
     data = _dict(material)
     return {
         "task": structured_task(data.get("task")),
         "result": structured_result(data.get("result")),
     }
-
-
-def normalize_sibling(sibling: Any) -> dict[str, Any] | None:
-    """单条同标签材料：task_id/scene/summary + 仅未完成 todos。"""
-    data = _dict(sibling)
-    task_id = _task_id(data.get("task_id", data.get("id")))
-    if task_id is None:
-        return None
-    return {
-        "task_id": task_id,
-        "scene": _text(data.get("scene")),
-        "summary": _text(data.get("summary"), SUMMARY_CHARS),
-        "todos": pending_todos(data.get("todos"), task_id),
-    }
-
-
-def normalize_siblings(siblings: Any, limit: int = MAX_SIBLINGS) -> list[dict[str, Any]]:
-    if not isinstance(siblings, list):
-        return []
-    cap = max(1, min(MAX_SIBLINGS, int(limit)))
-    result: list[dict[str, Any]] = []
-    for sibling in siblings:
-        normalized = normalize_sibling(sibling)
-        if normalized is not None:
-            result.append(normalized)
-        if len(result) >= cap:
-            break
-    return result

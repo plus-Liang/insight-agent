@@ -17,10 +17,11 @@ from app.a_client import (
     ATaskNotFoundError,
 )
 from app.config import reset_settings_cache
-from app.orchestrator.session_contract import SessionApiError
+from app.orchestrator.session_contract import SessionApiError, material_key
 from app.orchestrator.session_service import SessionService, build_default_service
 from app.orchestrator.store import Store
 from session_api_helpers import (
+    QUESTION,
     TOKEN,
     USER,
     BlockingExecutor,
@@ -30,7 +31,7 @@ from session_api_helpers import (
     done_loader,
     failing_runner,
     headers,
-    post_session,
+    post_ask,
     raising_loader,
     running_api,
     success_runner,
@@ -47,7 +48,7 @@ def _service_token(monkeypatch) -> None:
 def test_retry_only_failed_and_bumps_attempt(tmp_path) -> None:
     store = Store(tmp_path / "agent.db")
     with running_api(store, failing_runner(store), done_loader()) as client:
-        session_id = post_session(client).json()["session_id"]
+        session_id = post_ask(client, material_ids=[951]).json()["session_id"]
         failed = client.get(f"/api/v1/sessions/{session_id}", headers=headers()).json()
         assert (failed["status"], failed["error_code"]) == ("failed", "TIMEOUT")
 
@@ -70,7 +71,7 @@ def test_retry_only_failed_and_bumps_attempt(tmp_path) -> None:
     # 成功会话不可重试
     store2 = Store(tmp_path / "agent2.db")
     with running_api(store2, success_runner(store2), done_loader()) as client:
-        ok_id = post_session(client).json()["session_id"]
+        ok_id = post_ask(client, material_ids=[951]).json()["session_id"]
         rejected = client.post(f"/api/v1/sessions/{ok_id}/retry", headers=headers())
     assert rejected.status_code == 409
     assert rejected.json()["code"] == "SESSION_NOT_RETRYABLE"
@@ -79,7 +80,7 @@ def test_retry_only_failed_and_bumps_attempt(tmp_path) -> None:
 def test_retry_of_unknown_or_foreign_session_is_404(tmp_path) -> None:
     store = Store(tmp_path / "agent.db")
     with running_api(store, failing_runner(store), done_loader()) as client:
-        session_id = post_session(client).json()["session_id"]
+        session_id = post_ask(client, material_ids=[951]).json()["session_id"]
         foreign = client.post(
             f"/api/v1/sessions/{session_id}/retry", headers=headers(USER + 1)
         )
@@ -98,16 +99,16 @@ def test_different_key_while_running_is_busy_but_same_key_reuses(tmp_path) -> No
         store.finish(session_id, "succeeded")
 
     with running_api(store, slow_runner, done_loader(), executor=executor) as client:
-        accepted = post_session(client)
+        accepted = post_ask(client, material_ids=[951])
         assert accepted.status_code == 202
         assert executor.started.wait(2.0), "runner did not start"
         session_id = accepted.json()["session_id"]
 
-        same = post_session(client)
+        same = post_ask(client, material_ids=[951])
         assert same.status_code == 202
         assert same.json()["session_id"] == session_id and same.json()["reused"] is True
 
-        other = post_session(client, goal="weekly")
+        other = post_ask(client, question="另一个问题？", material_ids=[951])
         assert other.status_code == 429
         assert other.json()["code"] == "AGENT_BUSY"
         # t9/R2：单一事实源 = 响应头。A 的 AgentProxyClient#busy 读 Retry-After 头
@@ -119,7 +120,7 @@ def test_different_key_while_running_is_busy_but_same_key_reuses(tmp_path) -> No
         executor.release.set()
         wait_terminal(store, session_id)
 
-        after = post_session(client, goal="weekly")
+        after = post_ask(client, question="另一个问题？", material_ids=[951])
         assert after.status_code == 202
 
 
@@ -136,10 +137,10 @@ def test_busy_seconds_come_from_one_source_not_hardcoded(tmp_path, monkeypatch) 
         store.finish(session_id, "succeeded")
 
     with running_api(store, slow_runner, done_loader(), executor=executor) as client:
-        accepted = post_session(client)
+        accepted = post_ask(client, material_ids=[951])
         assert accepted.status_code == 202
         assert executor.started.wait(2.0), "runner did not start"
-        busy = post_session(client, goal="weekly")
+        busy = post_ask(client, question="另一个问题？", material_ids=[951])
         assert busy.status_code == 429
         assert busy.headers.get("Retry-After") == "9"
         assert "retry_after_seconds" not in busy.json()
@@ -154,7 +155,9 @@ def test_startup_reclaim_unblocks_after_process_restart(tmp_path) -> None:
     """模拟 kill -9 / 容器重启：旧行停在 running，新进程启动回收后仍能发新会话并 retry。"""
     store = Store(tmp_path / "agent.db")
     store.init()
-    store.create_session("orphan", str(USER), "951", "action_items")
+    key = material_key([951], "旧问题？")
+    store.create_session("orphan", str(USER), key, "ask")
+    store.set_meta("orphan", "question", "旧问题？")
     store.mark_running("orphan")
     assert store.first_active_session() is not None
 
@@ -170,13 +173,15 @@ def test_startup_reclaim_unblocks_after_process_restart(tmp_path) -> None:
     assert orphan["finished_at"].endswith("Z")
     assert service.reclaim_orphans_at_startup() == 0  # 幂等
 
-    # 新会话不再永久 429（换一个 goal，避免同键复用那条 failed 行）
-    payload, status = service.start(user_id=USER, task_id=951, goal="weekly")
+    # 新会话不再永久 429（换一个问题，避免同键复用那条 failed 行）
+    payload, status = service.start_multi(user_id=USER, material_ids=[951], question="新问题？")
     assert status == 202
     assert store.get_session(payload["session_id"])["status"] == "succeeded"
 
     # 同键 POST 会复用最新 attempt（这里是刚被回收的 failed 行）→ 200 reused，页面走 retry
-    reused_payload, reused_status = service.start(user_id=USER, task_id=951, goal="action_items")
+    reused_payload, reused_status = service.start_multi(
+        user_id=USER, material_ids=[951], question="旧问题？"
+    )
     assert (reused_status, reused_payload["reused"]) == (200, True)
     assert reused_payload["session_id"] == "orphan"
 
@@ -199,7 +204,7 @@ def test_shutdown_reclaims_a_queued_session_that_never_started(tmp_path) -> None
         task_loader=done_loader(),
         executor=executor,
     )
-    payload, _ = service.start(user_id=USER, task_id=951, goal="action_items")
+    payload, _ = service.start_multi(user_id=USER, material_ids=[951], question=QUESTION)
     session_id = payload["session_id"]
     assert store.get_session(session_id)["status"] == "queued"
 
@@ -228,7 +233,7 @@ def test_build_default_service_reclaims_on_startup(monkeypatch, tmp_path) -> Non
     db_path = tmp_path / "agent.db"
     seed = Store(db_path)
     seed.init()
-    seed.create_session("orphan", str(USER), "951", "action_items")
+    seed.create_session("orphan", str(USER), material_key([951], "q"), "ask")
     seed.mark_running("orphan")
 
     monkeypatch.setenv("AGENT_DB_PATH", str(db_path))
@@ -243,7 +248,7 @@ def test_build_default_service_reclaims_on_startup(monkeypatch, tmp_path) -> Non
 def test_runner_crash_still_ends_failed_not_stuck(tmp_path) -> None:
     store = Store(tmp_path / "agent.db")
     with running_api(store, crashing_runner, done_loader()) as client:
-        session_id = post_session(client).json()["session_id"]
+        session_id = post_ask(client, material_ids=[951]).json()["session_id"]
         session = wait_terminal(store, session_id)
         payload = client.get(f"/api/v1/sessions/{session_id}", headers=headers()).json()
 
@@ -265,7 +270,7 @@ def test_runner_crash_still_ends_failed_not_stuck(tmp_path) -> None:
 def test_preflight_failures_map_to_fixed_codes(tmp_path, make_loader, status, code) -> None:
     store = Store(tmp_path / "agent.db")
     with running_api(store, success_runner(store), make_loader()) as client:
-        response = post_session(client)
+        response = post_ask(client, material_ids=[951])
     assert response.status_code == status
     assert response.json()["code"] == code
     # 拒绝时不会留下会话（不制造孤儿）

@@ -1,5 +1,7 @@
 """B 的公共编排 HTTP 接口（P6-Agent 页，契约：``docs/项目/录音纪要平台/方案-Agent页接真实数据.md``）。
 
+**只服务「问材料（ask）」**：一次请求 = 一个问题 + 可选的 1..5 条材料（或只给问题走自动检索）。
+
 三个服务间端点（**只给 A 调用，不暴露浏览器**）：
 
 - ``POST /api/v1/sessions``：受理一次会话（幂等；新的 → 202，已存在 → 200/202 + ``reused``）；
@@ -21,13 +23,13 @@ from pydantic import BaseModel, ConfigDict
 
 from app.config import get_settings
 from app.orchestrator.session_contract import (
-    ACTION_ITEM_KEYS,  # noqa: F401 - 契约常量，测试/调用方从这里取
     ARTIFACT_KEYS,  # noqa: F401
     CODE_DISABLED,
     CODE_FORBIDDEN,
     CODE_INVALID_PARAM,
     CODE_SESSION_NOT_FOUND,
     CODE_TOKEN_REQUIRED,
+    CODE_UNSUPPORTED_GOAL,
     CODE_UNAVAILABLE,
     GOAL_ASK,
     MESSAGE_DISABLED,
@@ -35,6 +37,7 @@ from app.orchestrator.session_contract import (
     MESSAGE_INVALID_PARAM,
     MESSAGE_SESSION_NOT_FOUND,
     MESSAGE_TOKEN_REQUIRED,
+    MESSAGE_UNSUPPORTED_GOAL,
     MESSAGE_UNAVAILABLE,
     PAYLOAD_KEYS,  # noqa: F401
     SESSION_ID_LENGTH,
@@ -51,10 +54,11 @@ router = APIRouter(prefix="/api/v1", tags=["sessions"])
 class SessionRequest(BaseModel):
     """B 内网请求体；``user_id`` 必须与 ``X-User-Id`` 一致。
 
-    两种互斥形态（P0 多选是**新增**形态，单材料三键形态逐字节不变）：
+    形式（``goal`` 只允许 ask / 省略）：
 
-    - 单材料：``task_id`` + ``goal``（白名单 action_items/weekly/study_plan）；
-    - 多选：``material_ids``（1..5，去重）+ ``question`` + ``goal=ask``（可省略，默认 ask）。
+    - 多选：``material_ids``（1..5，去重）+ ``question``；
+    - 单材料：``task_id`` + ``question``（等价于 ``material_ids=[task_id]``）；
+    - 自动检索：只给 ``question``（先按问题检索候选材料再答）。
     """
 
     model_config = ConfigDict(extra="ignore")
@@ -145,9 +149,11 @@ def create_session(
 ) -> JSONResponse:
     if body.user_id != user_id:
         raise SessionApiError(400, CODE_INVALID_PARAM, "user_id 必须与 X-User-Id 一致")
+    if body.goal is not None and body.goal != GOAL_ASK:
+        raise SessionApiError(400, CODE_UNSUPPORTED_GOAL, MESSAGE_UNSUPPORTED_GOAL)
     if body.material_ids is not None:
-        # 多选形态：不接受 task_id；goal 只认 ask（省略 = ask）；question 必填（service 再校验长度）
-        if body.task_id is not None or (body.goal is not None and body.goal != GOAL_ASK):
+        # 多选形态：不接受 task_id；question 必填（service 再校验长度）
+        if body.task_id is not None:
             raise SessionApiError(400, CODE_INVALID_PARAM, MESSAGE_INVALID_PARAM)
         if body.hint_mode:
             # D-382：用户选的材料作为"检索提示"（先在这几条里找，无命中再全库）
@@ -163,17 +169,15 @@ def create_session(
         return JSONResponse(payload, status_code=status, headers=dict(NO_STORE))
     if body.question is not None and body.task_id is None:
         # D-381：不选材料的自由提问 → 自动检索材料后再答
-        if body.goal is not None and body.goal != GOAL_ASK:
-            raise SessionApiError(400, CODE_INVALID_PARAM, MESSAGE_INVALID_PARAM)
         payload, status = _service(request).start_auto(
             user_id=user_id, question=body.question, conversation_id=body.conversation_id
         )
         return JSONResponse(payload, status_code=status, headers=dict(NO_STORE))
-    # 单材料形态（与 P6 原有行为逐字节一致）
-    if body.task_id is None or body.goal is None or body.question is not None:
+    # 单材料形态：task_id + question，等价于「选了一份材料再问」
+    if body.task_id is None or body.question is None:
         raise SessionApiError(400, CODE_INVALID_PARAM, MESSAGE_INVALID_PARAM)
-    payload, status = _service(request).start(
-        user_id=user_id, task_id=body.task_id, goal=body.goal,
+    payload, status = _service(request).start_multi(
+        user_id=user_id, material_ids=[body.task_id], question=body.question,
         conversation_id=body.conversation_id,
     )
     return JSONResponse(payload, status_code=status, headers=dict(NO_STORE))
@@ -185,7 +189,7 @@ def list_sessions(
     limit: int = 20,
     user_id: int = Depends(require_service_token),
 ) -> JSONResponse:
-    """P1a 回答历史：只回白名单字段（summary <= 120 字、has_action_items）。"""
+    """P1a 回答历史：只回白名单字段（summary <= 120 字）。"""
     return JSONResponse(
         _service(request).list_sessions(user_id=user_id, limit=limit),
         headers=dict(NO_STORE),

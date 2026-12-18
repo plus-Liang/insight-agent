@@ -1,8 +1,7 @@
-"""步骤执行层：从 ``runner.py`` 原样拆出，步骤顺序/错误码/回退语义/prompt 均不变。
+"""步骤执行层：``runner.py`` 的计划构建与单步执行（只服务「问材料（ask）」）。
 
-职责：默认 4 步计划（get_material → search_related → extract_actions →
-report_usage）的构建、单步计时/落库/异常映射，以及各工具步骤本身。
-``Orchestrator`` 以 mixin 方式继承这些方法，对外入口仍是
+职责：ask 的两条计划（选材料 / 不选材料 → 自动检索）的构建、单步计时/落库/异常映射，
+以及各步骤本身。``Orchestrator`` 以 mixin 方式继承这些方法，对外入口仍是
 ``app.orchestrator.runner.Orchestrator``；本模块不持有会话状态，也不改变
 ``queued → running → succeeded/failed`` 状态机。
 """
@@ -27,19 +26,14 @@ from app.orchestrator.errors import (
     ToolFailureError,
 )
 from app.orchestrator.plan import PlanStep, RunContext, StepOutcome
-from app.orchestrator.session_contract import GOAL_ASK
 from app.orchestrator.store import Store
 from app.retrieval.index import MaterialIndex
 from app.schema import SchemaError
 from app.tools import (
     AnswerQuestionSchemaError,
     AnswerQuestionTool,
-    ExtractActionsSchemaError,
-    ExtractActionsTool,
     GetMaterialTool,
-    ListSiblingsTool,
     ReportUsageTool,
-    SearchRelatedTool,
 )
 
 #: D-384 纯寒暄/自我介绍式整句（整句匹配，不做子串判断，避免误挡真实问题）。
@@ -110,13 +104,11 @@ class StepExecutionMixin:
     _now: Callable[[], float]
     max_steps: int
     step_timeout_s: float
-    retrieval_enabled: bool
+    client: Any
+    materials_client: Any
     get_material_tool: GetMaterialTool
-    list_siblings_tool: ListSiblingsTool
-    extract_actions_tool: ExtractActionsTool
     answer_question_tool: AnswerQuestionTool
     report_usage_tool: ReportUsageTool
-    search_related_tool: SearchRelatedTool | None
 
     # ---------------- step execution ----------------
 
@@ -187,32 +179,22 @@ class StepExecutionMixin:
         if failure is not None:
             raise failure
 
-    # ---------------- default plan（4 个工具，DAG ≤6） ----------------
+    # ---------------- ask 计划（选材料 / 不选材料两条路径） ----------------
 
     def _build_plan(self, ctx: RunContext) -> list[PlanStep]:
-        if ctx.goal == GOAL_ASK:
-            if not ctx.material_ids:
-                # D-381：用户没选材料 → 先按问题检索候选，再走同一套加载/问答
-                return [
-                    PlanStep(1, "retrieve_materials", (), self._step_retrieve_materials),
-                    PlanStep(2, "load_materials", (1,), self._step_load_materials),
-                    PlanStep(3, "answer_question", (2,), self._step_answer_question),
-                    PlanStep(4, "report_usage", (3,), self._step_report_usage),
-                ]
-            # P0 多选：读 1..5 条材料（每条一次 A 只读调用）→ 一次带来源的问答 → 记账。
-            # 不走 search_related：用户已经明确选了材料，再检索同场景属于扩大范围。
+        if not ctx.material_ids:
+            # D-381：用户没选材料 → 先按问题检索候选，再走同一套加载/问答
             return [
-                PlanStep(1, "load_materials", (), self._step_load_materials),
-                PlanStep(2, "answer_question", (1,), self._step_answer_question),
-                PlanStep(3, "report_usage", (2,), self._step_report_usage),
+                PlanStep(1, "retrieve_materials", (), self._step_retrieve_materials),
+                PlanStep(2, "load_materials", (1,), self._step_load_materials),
+                PlanStep(3, "answer_question", (2,), self._step_answer_question),
+                PlanStep(4, "report_usage", (3,), self._step_report_usage),
             ]
+        # P0 多选：读 1..5 条材料（每条一次 A 只读调用）→ 一次带来源的问答 → 记账。
         return [
-            PlanStep(1, "get_material", (), self._step_get_material),
-            # P6-C2：检索优先；失败/无结果/关闭时该步内部回退 list_siblings。
-            # 回退也失败时仍按 C5 语义让该步/会话 failed（不静默）。
-            PlanStep(2, "search_related", (1,), self._step_search_related),
-            PlanStep(3, "extract_actions", (1, 2), self._step_extract_actions),
-            PlanStep(4, "report_usage", (3,), self._step_report_usage),
+            PlanStep(1, "load_materials", (), self._step_load_materials),
+            PlanStep(2, "answer_question", (1,), self._step_answer_question),
+            PlanStep(3, "report_usage", (2,), self._step_report_usage),
         ]
 
     def _step_retrieve_materials(self, ctx: RunContext) -> StepOutcome:
@@ -224,15 +206,15 @@ class StepExecutionMixin:
         intent = self._classify_intent(ctx)
         if intent == "chat":
             ctx.artifact = {
-                "summary": "我是会议纪要助手，只负责从你的材料里找答案、整理待办。闲聊我就不展开了——"
+                "summary": "我是会议纪要助手，只负责从你的材料里找答案。闲聊我就不展开了——"
                            "你可以直接问材料里的内容，比如“上次复盘会的结论是什么”。",
-                "action_items": [], "notes": [], "sources": [],
+                "notes": [], "sources": [],
             }
             return StepOutcome()
         if intent == "unclear":
             ctx.artifact = {
                 "summary": "你这句话我不太确定是要查材料还是闲聊。可以说具体点：想问哪份材料的什么内容？",
-                "action_items": [], "notes": [], "sources": [],
+                "notes": [], "sources": [],
             }
             return StepOutcome()
         items = self._fetch_all_materials(client, ctx.user_id)
@@ -374,12 +356,12 @@ class StepExecutionMixin:
             return "task"
         if len(text) >= _LONG_QUESTION:
             return "task"
-        client = getattr(getattr(self, "extract_actions_tool", None), "_client", None)
+        client = getattr(self, "client", None)
         if client is None:
             return "task"
         prompt = (
             "判断用户这句话属于哪类：\n"
-            "- task：想查材料内容、办事、整理待办、问某份材料/某件事；\n"
+            "- task：想查材料内容、办事、问某份材料/某件事；\n"
             "- chat：纯闲聊、寒暄、与材料无关的一般聊天；\n"
             "- unclear：太短或指代不明，无法判断要查什么。\n"
             f"用户这句话：{text}\n"
@@ -437,7 +419,7 @@ class StepExecutionMixin:
         self, ctx: RunContext, candidates: list[dict[str, Any]]
     ) -> list[str] | None:
         """D-382：用一次小模型调用判断"候选里哪些真的相关"；失败返回空走确定性兜底。"""
-        client = getattr(getattr(self, "extract_actions_tool", None), "_client", None)
+        client = getattr(self, "client", None)
         if client is None or not candidates:
             return None
         lines = []
@@ -487,7 +469,6 @@ class StepExecutionMixin:
         ctx.materials = []
         ctx.artifact = {
             "summary": "没有找到与这个问题相关的材料。可以换个说法，或在输入框里选 1–5 份材料再问。",
-            "action_items": [],
             "notes": [],
             "sources": [],
         }
@@ -562,129 +543,6 @@ class StepExecutionMixin:
         ctx.raw_output = result.raw_output
         ctx.llm_calls += result.llm_calls
         ctx.total_tokens += result.tokens
-        self.store.set_meta(ctx.session_id, "llm_calls", str(ctx.llm_calls))
-        self.store.set_meta(ctx.session_id, "total_tokens", str(ctx.total_tokens))
-        ctx.artifact = result.artifact
-        return StepOutcome(tokens=result.tokens)
-
-    def _step_get_material(self, ctx: RunContext) -> StepOutcome:
-        material = self.get_material_tool.run(ctx.task_id, ctx.user_id)
-        task = material.get("task") if isinstance(material, dict) else {}
-        task = task if isinstance(task, dict) else {}
-        status = task.get("status")
-        if isinstance(status, str) and status != "DONE":
-            self.log.warning("task_not_done", extra={"session_id": ctx.session_id, "status": status})
-            raise ToolFailureError("task is not DONE")
-        ctx.scene = task.get("scene") if isinstance(task.get("scene"), str) else None
-        # D-371：受控读原文——最多读 2 个窗口（≤20 段 / 4KB 每窗），失败只降级不阻塞。
-        slices = self._read_slices(ctx.task_id, ctx.user_id)
-        if slices:
-            material["_slices"] = slices
-        ctx.material = material
-        return StepOutcome()
-
-    def _read_slices(self, task_id: str, user_id: str) -> list[dict[str, Any]]:
-        """读原文片段窗口：from=1 起，最多 2 窗；任何异常返回空（保持旧行为）。"""
-        client = getattr(self.get_material_tool, "_client", None)
-        fetch = getattr(client, "get_segments", None)
-        if not callable(fetch):
-            return []
-        collected: list[dict[str, Any]] = []
-        cursor = 1
-        for _ in range(2):
-            try:
-                page = fetch(task_id, user_id, from_index=cursor, count=20)
-            except Exception:  # 读原文是增强项：失败退回"只有结构化字段"
-                return collected
-            segments = page.get("segments") if isinstance(page, dict) else None
-            if not isinstance(segments, list):
-                return collected
-            for segment in segments:
-                if not isinstance(segment, dict):
-                    continue
-                text = segment.get("text")
-                if not isinstance(text, str) or not text.strip():
-                    continue
-                collected.append(
-                    {
-                        "line": segment.get("line"),
-                        "speaker": segment.get("speaker"),
-                        "text": text.strip()[:400],
-                    }
-                )
-            if not page.get("has_more"):
-                break
-            cursor += len(segments)
-        return collected
-
-    def _step_search_related(self, ctx: RunContext) -> StepOutcome:
-        """同场景 BM25 检索；不可用/失败/无结果时回退 list_siblings，不阻塞会话。"""
-        if self.retrieval_enabled and self.search_related_tool is not None and ctx.scene:
-            try:
-                related = self.search_related_tool.run(
-                    ctx.material or {}, ctx.user_id, ctx.scene
-                )
-            except Exception as exc:  # 检索是增强项：异常只降级，不把正文写进日志
-                self._log_retrieval_fallback(ctx, f"error:{type(exc).__name__}")
-            else:
-                if related:
-                    ctx.siblings = related
-                    self.log.info(
-                        "retrieval_related",
-                        extra={"session_id": ctx.session_id, "related": len(related)},
-                    )
-                    return StepOutcome()
-                self._log_retrieval_fallback(ctx, "no_results")
-        else:
-            self._log_retrieval_fallback(ctx, self._retrieval_skip_reason(ctx))
-
-        # 回退沿用 P5 的 list_siblings；回退本身失败时仍按原语义终结会话。
-        ctx.siblings = self.list_siblings_tool.run(
-            ctx.task_id, ctx.user_id, limit=5, scene=ctx.scene
-        )
-        return StepOutcome()
-
-    def _retrieval_skip_reason(self, ctx: RunContext) -> str:
-        if not self.retrieval_enabled:
-            return "disabled"
-        if self.search_related_tool is None:
-            return "no_client"
-        if not ctx.scene:
-            return "no_scene"
-        return "unavailable"
-
-    def _log_retrieval_fallback(self, ctx: RunContext, reason: str) -> None:
-        self.log.warning(
-            "retrieval_fallback",
-            extra={"session_id": ctx.session_id, "reason": reason},
-        )
-
-    def _step_list_siblings(self, ctx: RunContext) -> StepOutcome:
-        ctx.siblings = self.list_siblings_tool.run(ctx.task_id, ctx.user_id, limit=5, scene=ctx.scene)
-        return StepOutcome()
-
-    def _step_extract_actions(self, ctx: RunContext) -> StepOutcome:
-        try:
-            result = self.extract_actions_tool.run(
-                ctx.material or {},
-                ctx.siblings,
-                ctx.goal,
-                user_id=ctx.user_id,
-                history=ctx.history,
-            )
-        except ExtractActionsSchemaError as exc:
-            # 调用已经发生：即使产物校验失败，也如实计数后再抛给 _run_step 标 SCHEMA_INVALID
-            ctx.llm_calls += exc.llm_calls
-            ctx.total_tokens += exc.tokens
-            ctx.raw_output = exc.raw_output
-            self.store.set_meta(ctx.session_id, "llm_calls", str(ctx.llm_calls))
-            self.store.set_meta(ctx.session_id, "total_tokens", str(ctx.total_tokens))
-            raise
-        ctx.context = result.context
-        ctx.raw_output = result.raw_output
-        ctx.llm_calls += result.llm_calls
-        ctx.total_tokens += result.tokens
-        # 先把调用计数落库：即使随后 schema 校验失败，也不会把“已发生的 LLM 调用”记成 0
         self.store.set_meta(ctx.session_id, "llm_calls", str(ctx.llm_calls))
         self.store.set_meta(ctx.session_id, "total_tokens", str(ctx.total_tokens))
         ctx.artifact = result.artifact

@@ -51,8 +51,8 @@ def test_init_creates_exactly_three_tables_with_whitelisted_columns(tmp_path) ->
 def test_create_session_is_idempotent_on_user_task_goal(tmp_path) -> None:
     store = Store(tmp_path / "agent.db")
     store.init()
-    first, created_first = store.create_session("s1", "u1", "t1", "action_items")
-    second, created_second = store.create_session("s2", "u1", "t1", "action_items")
+    first, created_first = store.create_session("s1", "u1", "t1", "ask")
+    second, created_second = store.create_session("s2", "u1", "t1", "ask")
 
     assert created_first is True
     assert created_second is False
@@ -61,14 +61,14 @@ def test_create_session_is_idempotent_on_user_task_goal(tmp_path) -> None:
     assert first["created_at"].endswith("Z")
     assert len(store.list_steps("s1")) == 0
 
-    other = store.find_by_key("u1", "t1", "weekly")
+    other = store.find_by_key("u1", "t1", "other")
     assert other is None
 
 
 def test_state_machine_queued_running_succeeded(tmp_path) -> None:
     store = Store(tmp_path / "agent.db")
     store.init()
-    store.create_session("s1", "u1", "t1", "action_items")
+    store.create_session("s1", "u1", "t1", "ask")
 
     store.mark_running("s1")
     running = store.get_session("s1")
@@ -89,7 +89,7 @@ def test_state_machine_queued_running_succeeded(tmp_path) -> None:
 def test_state_machine_failure_records_error_code(tmp_path) -> None:
     store = Store(tmp_path / "agent.db")
     store.init()
-    store.create_session("s1", "u1", "t1", "action_items")
+    store.create_session("s1", "u1", "t1", "ask")
     store.mark_running("s1")
     store.finish("s1", "failed", "TIMEOUT")
 
@@ -100,7 +100,7 @@ def test_state_machine_failure_records_error_code(tmp_path) -> None:
 def test_mark_running_requires_queued(tmp_path) -> None:
     store = Store(tmp_path / "agent.db")
     store.init()
-    store.create_session("s1", "u1", "t1", "action_items")
+    store.create_session("s1", "u1", "t1", "ask")
     store.mark_running("s1")
     with pytest.raises(RuntimeError):
         store.mark_running("s1")
@@ -109,9 +109,9 @@ def test_mark_running_requires_queued(tmp_path) -> None:
 def test_steps_and_meta_roundtrip(tmp_path) -> None:
     store = Store(tmp_path / "agent.db")
     store.init()
-    store.create_session("s1", "u1", "t1", "action_items")
-    store.add_step("s1", 2, "extract_actions", "succeeded", 12, 321)
-    store.add_step("s1", 1, "get_material", "succeeded", 3, 0)
+    store.create_session("s1", "u1", "t1", "ask")
+    store.add_step("s1", 2, "answer_question", "succeeded", 12, 321)
+    store.add_step("s1", 1, "load_materials", "succeeded", 3, 0)
 
     steps = store.list_steps("s1")
     assert [step["step_no"] for step in steps] == [1, 2]
@@ -139,7 +139,7 @@ def _old_schema(path) -> None:
             );
             CREATE UNIQUE INDEX session_idempotency ON session (user_id, task_id, goal);
             INSERT INTO session (id, user_id, task_id, goal, status, created_at)
-                VALUES ('old1', 'u1', 't1', 'action_items', 'queued', '2026-01-01T00:00:00Z');
+                VALUES ('old1', 'u1', 't1', 'ask', 'queued', '2026-01-01T00:00:00Z');
             """
         )
 
@@ -164,13 +164,13 @@ def test_old_database_is_migrated_in_place_without_losing_rows(tmp_path) -> None
     # 老库升级后仍可写 attempt=2（旧三键索引已移除，不挡重试）
     store.mark_running("old1")
     store.finish("old1", "failed", "TIMEOUT")
-    assert store.next_attempt("u1", "t1", "action_items") == 2
-    new_session, created = store.create_session("s2", "u1", "t1", "action_items", attempt=2)
+    assert store.next_attempt("u1", "t1", "ask") == 2
+    new_session, created = store.create_session("s2", "u1", "t1", "ask", attempt=2)
     assert created is True
     assert new_session["attempt"] == 2
 
     # 同 (user,task,goal,attempt) 幂等
-    again, created_again = store.create_session("s3", "u1", "t1", "action_items", attempt=2)
+    again, created_again = store.create_session("s3", "u1", "t1", "ask", attempt=2)
     assert created_again is False and again["id"] == "s2"
 
     store.init()  # 二次 init 不报错、不重复迁移
@@ -180,19 +180,19 @@ def test_old_database_is_migrated_in_place_without_losing_rows(tmp_path) -> None
 def test_attempt_helpers_pick_latest_and_count_active(tmp_path) -> None:
     store = Store(tmp_path / "agent.db")
     store.init()
-    assert store.latest_by_key("u1", "t1", "action_items") is None
-    assert store.next_attempt("u1", "t1", "action_items") == 1
+    assert store.latest_by_key("u1", "t1", "ask") is None
+    assert store.next_attempt("u1", "t1", "ask") == 1
     assert store.first_active_session() is None
 
-    store.create_session("s1", "u1", "t1", "action_items")
+    store.create_session("s1", "u1", "t1", "ask")
     active = store.first_active_session()
     assert (active["id"], active["status"]) == ("s1", "queued")
 
     store.mark_running("s1")
     store.finish("s1", "failed", "TOOL_FAILED")
-    store.create_session("s2", "u1", "t1", "action_items", attempt=2)
-    assert store.latest_by_key("u1", "t1", "action_items")["id"] == "s2"
-    assert store.next_attempt("u1", "t1", "action_items") == 3
+    store.create_session("s2", "u1", "t1", "ask", attempt=2)
+    assert store.latest_by_key("u1", "t1", "ask")["id"] == "s2"
+    assert store.next_attempt("u1", "t1", "ask") == 3
     assert store.first_active_session()["id"] == "s2"
 
 
@@ -200,7 +200,7 @@ def test_attempt_must_be_positive(tmp_path) -> None:
     store = Store(tmp_path / "agent.db")
     store.init()
     with pytest.raises(ValueError):
-        store.create_session("s1", "u1", "t1", "action_items", attempt=0)
+        store.create_session("s1", "u1", "t1", "ask", attempt=0)
 
 
 # ---------------------------------------------------------------- t9/R1：孤儿回收
@@ -209,10 +209,10 @@ def test_attempt_must_be_positive(tmp_path) -> None:
 def test_reclaim_active_marks_only_active_rows_and_is_idempotent(tmp_path) -> None:
     store = Store(tmp_path / "agent.db")
     store.init()
-    store.create_session("queued1", "u1", "t1", "action_items")
-    store.create_session("running1", "u1", "t2", "action_items")
+    store.create_session("queued1", "u1", "t1", "ask")
+    store.create_session("running1", "u1", "t2", "ask")
     store.mark_running("running1")
-    store.create_session("done1", "u1", "t3", "action_items")
+    store.create_session("done1", "u1", "t3", "ask")
     store.mark_running("done1")
     store.finish("done1", "succeeded")
 

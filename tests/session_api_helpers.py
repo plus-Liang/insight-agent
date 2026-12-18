@@ -1,7 +1,8 @@
 """sessions HTTP 测试的公共替身/夹具（不是测试模块本身，pytest 不收集）。
 
-为什么单独一个文件：``test_sessions_api.py``（HTTP 契约）与 ``test_sessions_lifecycle.py``
-（重试/并发/预检）共用同一批替身，避免复制两份 runner/loader。
+为什么单独一个文件：``test_sessions_api.py``（HTTP 契约）、``test_sessions_lifecycle.py``
+（重试/并发/预检）与 ``test_history_merge.py``（历史/合并）共用同一批替身，
+避免复制三份 runner/loader。
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from app.orchestrator.store import Store
 
 TOKEN = "unit-test-token-0123456789abcdef"
 USER = 7
+QUESTION = "这两条材料的共同点是什么？"
 
 PAYLOAD_KEYS = {
     "session_id",
@@ -39,29 +41,12 @@ PAYLOAD_KEYS = {
 STATS_KEYS = {"llm_calls", "total_tokens", "steps", "latency_ms"}
 
 ARTIFACT: dict[str, Any] = {
-    "summary": "本周周会确认预算与客户反馈两件事。",
-    "action_items": [
-        {
-            "id": "a1",
-            "who": "张三",
-            "what": "提交预算初稿",
-            "when": "周五",
-            "source_turn": 3,
-            "source_task_id": "951",
-            "confidence": 0.9,
-            "extra_item_field": "should be dropped",
-        },
-        {
-            "id": "a2",
-            "who": None,
-            "what": "整理客户反馈清单",
-            "when": None,
-            "source_turn": 1,
-            "source_task_id": None,
-            "confidence": 0.8,
-        },
+    "summary": "两条材料都在推进同一件事，差异在负责人与截止时间。",
+    "notes": ["仅依据结构化摘要与要点"],
+    "sources": [
+        {"task_id": 951, "turn": 2, "quote": "预算周五前给", "debug": "should be dropped"},
+        {"task_id": 999, "turn": 1, "quote": "未选中的材料必须丢弃"},
     ],
-    "notes": ["仅依据结构化摘要与待办"],
     "model_comment": "root extra field should be dropped",
 }
 
@@ -115,8 +100,8 @@ class NeverStartExecutor:
 def success_runner(store: Store):
     def run(session_id: str) -> None:
         store.mark_running(session_id)
-        store.add_step(session_id, 1, "get_material", "succeeded", 3, 0)
-        store.add_step(session_id, 2, "extract_actions", "succeeded", 10, 321)
+        store.add_step(session_id, 1, "load_materials", "succeeded", 3, 0)
+        store.add_step(session_id, 2, "answer_question", "succeeded", 10, 321)
         store.set_meta(session_id, "artifact", json.dumps(ARTIFACT, ensure_ascii=False))
         store.set_meta(session_id, "llm_calls", "1")
         store.set_meta(session_id, "total_tokens", "321")
@@ -184,16 +169,18 @@ def headers(user_id: int = USER) -> dict[str, str]:
     return {"X-Agent-Token": TOKEN, "X-User-Id": str(user_id)}
 
 
-def post_session(
+def post_ask(
     client: TestClient,
     *,
-    task_id: int = 951,
-    goal: str = "action_items",
+    question: str = QUESTION,
+    material_ids: list[int] | None = None,
     user_id: int = USER,
     request_headers: dict[str, str] | None = None,
     conversation_id: str | None = None,
 ):
-    body: dict[str, Any] = {"user_id": user_id, "task_id": task_id, "goal": goal}
+    body: dict[str, Any] = {"user_id": user_id, "question": question}
+    if material_ids is not None:
+        body["material_ids"] = list(material_ids)
     if conversation_id is not None:
         body["conversation_id"] = conversation_id
     return client.post(

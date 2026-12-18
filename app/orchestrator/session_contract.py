@@ -5,9 +5,8 @@
 
 冻结要点：
 - 错误体一律 ``{code,message}``（中文固定文案，不含上游正文/英文 reason）；
-- 响应只回白名单字段（§4.1），``artifact`` 再按 ``summary/action_items/notes`` 重建，
-  无 ``what``/无来源的 action_item 丢弃（零编造兜底）；
-- ``source_task_ids`` 是**派生**字段（不新增存储）：``{task_id} ∪ action_items[].source_task_id``。
+- 响应只回白名单字段（§4.1），``artifact`` 再按 ``summary/notes/sources`` 重建；
+- ``source_task_ids`` 是**派生**字段（不新增存储）：``{选中材料} ∪ sources[].task_id``。
 """
 
 from __future__ import annotations
@@ -23,7 +22,7 @@ from app.orchestrator.store import Store
 CODE_INVALID_PARAM = "INVALID_PARAM"
 CODE_UNSUPPORTED_GOAL = "UNSUPPORTED_GOAL"
 
-#: P0 多选笔记 → 自由提问：多材料会话的固定 goal（与 3 个单材料 goal 并列，单材料路径不变）。
+#: 唯一用途：多材料/自动检索的「问材料」会话。
 GOAL_ASK = "ask"
 #: 多选上限（A/B/页面三处同口径：超过即 400 INVALID_PARAM）。
 MAX_MATERIALS = 5
@@ -58,7 +57,7 @@ CODE_MODEL_UNAVAILABLE = "MODEL_UNAVAILABLE"
 CODE_BYOK_UNAVAILABLE = "BYOK_UNAVAILABLE"
 
 MESSAGE_INVALID_PARAM = "请求参数不合法"
-MESSAGE_UNSUPPORTED_GOAL = "暂时只支持三种：整理待办、本周回顾、复习计划"
+MESSAGE_UNSUPPORTED_GOAL = "暂时只支持一种用途：问材料"
 MESSAGE_TOKEN_REQUIRED = "缺少 X-Agent-Token"
 MESSAGE_FORBIDDEN = "X-Agent-Token 无效"
 MESSAGE_DISABLED = "Agent 内网接口未启用（AGENT_INTERNAL_TOKEN 未配置）"
@@ -76,33 +75,9 @@ BUSY_RETRY_AFTER_SECONDS = 5
 SESSION_ID_LENGTH = 32
 
 #: 产物白名单（schema 之外再兜一层：多余键一律不透出）。
-ARTIFACT_KEYS = ("summary", "action_items", "notes")
-#: 多选会话 artifact 的**额外**键（只在 sources 非空时出现，旧 payload 形状不受影响）。
+ARTIFACT_KEYS = ("summary", "notes", "sources")
+#: 来源项的键（``sources`` 非空时才出现）。
 SOURCE_KEYS = ("task_id", "turn", "quote")
-#: P1b：行动项可验证字段（与 app.schema/app.tools.action_fields 同口径）。
-EVIDENCE_CHARS = 120
-TIME_POSITION_CHARS = 40
-DEPENDENCY_CHARS = 120
-RISK_CHARS = 120
-OWNER_STATUSES = ("explicit", "unconfirmed", "ai_suggested")
-PRIORITIES = ("high", "medium", "low")
-CONFIRMATION_PENDING = "pending"
-ACTION_ITEM_KEYS = (
-    "id",
-    "who",
-    "what",
-    "when",
-    "source_turn",
-    "source_task_id",
-    "confidence",
-    "evidence",
-    "time_position",
-    "owner_status",
-    "priority",
-    "dependency",
-    "risk",
-    "confirmation",
-)
 PAYLOAD_KEYS = (
     "session_id",
     "status",
@@ -162,39 +137,11 @@ def _source_ref(value: Any) -> int | str | None:
     return None
 
 
-def _confidence(value: Any) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return 0.0
-    number = float(value)
-    if number != number:  # NaN
-        return 0.0
-    return min(1.0, max(0.0, number))
-
-
-def _clipped(value: Any, limit: int) -> str | None:
-    text = _text_or_none(value)
-    return text[:limit] if text is not None else None
-
-
-def _owner_status(value: Any) -> str | None:
-    """只透出枚举内的值；缺失/非法 → null（不替 B 猜负责人状态）。"""
-    return value if value in OWNER_STATUSES else None
-
-
-def _priority(value: Any) -> str | None:
-    return value if value in PRIORITIES else None
-
-
-def _confirmation(_value: Any) -> str:
-    """Agent 行动项在响应边界仍恒为 pending，绝不把 confirmed 透给页面。"""
-    return CONFIRMATION_PENDING
-
-
 def _sources(raw: Any) -> list[dict[str, Any]]:
     """多选会话的来源列表：只收 ``{task_id>0, turn>0|null, quote<=120}``，去重保序。
 
     白名单外的键（debug/score…）一律丢弃；``task_id`` 非正整数、``turn`` 非正整数的条目整条丢弃
-    （不猜、不改写成别的段号）。来源为空时不写该键——3 个单材料 goal 的 payload 形状保持不变。
+    （不猜、不改写成别的段号）。来源为空时不写该键。
     """
     if not isinstance(raw, list):
         return []
@@ -227,7 +174,7 @@ def _sources(raw: Any) -> list[dict[str, Any]]:
 
 
 def whitelist_artifact(raw: Any) -> dict[str, Any] | None:
-    """按契约重建 artifact：多余键丢弃；无 what/无来源的 action_item 丢弃（零编造兜底）。"""
+    """按契约重建 artifact：多余键丢弃，只留 ``summary`` + ``notes``。"""
     if not isinstance(raw, dict):
         return None
     summary = raw.get("summary")
@@ -238,46 +185,16 @@ def whitelist_artifact(raw: Any) -> dict[str, Any] | None:
         if isinstance(notes_raw, list)
         else []
     )
-    items_raw = raw.get("action_items")
-    items: list[dict[str, Any]] = []
-    if isinstance(items_raw, list):
-        for raw_item in items_raw:
-            if not isinstance(raw_item, dict):
-                continue
-            what = _text_or_none(raw_item.get("what"))
-            source_turn = _source_ref(raw_item.get("source_turn"))
-            source_task_id = _source_ref(raw_item.get("source_task_id"))
-            if what is None or (source_turn is None and source_task_id is None):
-                continue
-            items.append(
-                {
-                    "id": _text_or_none(raw_item.get("id")) or f"act-{len(items) + 1}",
-                    "who": _text_or_none(raw_item.get("who")),
-                    "what": what,
-                    "when": _text_or_none(raw_item.get("when")),
-                    "source_turn": source_turn,
-                    "source_task_id": None if source_task_id is None else str(source_task_id),
-                    "confidence": _confidence(raw_item.get("confidence")),
-                    "evidence": _clipped(raw_item.get("evidence"), EVIDENCE_CHARS),
-                    "time_position": _clipped(raw_item.get("time_position"), TIME_POSITION_CHARS),
-                    "owner_status": _owner_status(raw_item.get("owner_status")),
-                    "priority": _priority(raw_item.get("priority")),
-                    "dependency": _clipped(raw_item.get("dependency"), DEPENDENCY_CHARS),
-                    "risk": _clipped(raw_item.get("risk"), RISK_CHARS),
-                    "confirmation": _confirmation(raw_item.get("confirmation")),
-                }
-            )
-    return {"summary": summary, "action_items": items, "notes": notes}
+    return {"summary": summary, "notes": notes}
 
 
 def whitelist_artifact_with_sources(
     raw: Any, allowed_task_ids: set[int] | None = None
 ) -> dict[str, Any] | None:
-    """多选会话的 artifact 白名单：在 3 键之外**只**多一个 ``sources``（模型引用）。
+    """问答 artifact 白名单：在 ``summary/notes`` 之外**只**多一个 ``sources``（模型引用）。
 
-    单材料路径仍走 :func:`whitelist_artifact`，payload 形状不变；这里仅当 ``sources`` 非空时
-    才追加该键（空来源不写，避免给旧页面凭空多出一个字段）。``allowed_task_ids`` 是本次选中的
-    材料集合：不在集合里的 ``task_id`` 一律丢弃（产物层已校验一次，这是响应边界上的第二道闸）。
+    仅当 ``sources`` 非空时才追加该键。``allowed_task_ids`` 是本次选中的材料集合：
+    不在集合里的 ``task_id`` 一律丢弃（产物层已校验一次，这是响应边界上的第二道闸）。
     """
     artifact = whitelist_artifact(raw)
     if artifact is None:
@@ -310,16 +227,12 @@ def _artifact_of(
 
 
 def _source_task_ids(material_ids: list[int], artifact: dict[str, Any] | None) -> list[int]:
-    """``material_ids ∪ action_items[].source_task_id``（纯数字才收，去重升序）。"""
+    """``material_ids ∪ sources[].task_id``（纯数字才收，去重升序）。"""
     found = {int(value) for value in material_ids}
     if artifact is not None:
         for source in artifact.get("sources", []):
             ref = source.get("task_id") if isinstance(source, dict) else None
             if isinstance(ref, int) and ref > 0:
-                found.add(int(ref))
-        for item in artifact.get("action_items", []):
-            ref = item.get("source_task_id")
-            if isinstance(ref, str) and ref.isdigit():
                 found.add(int(ref))
     return sorted(found)
 
@@ -330,10 +243,10 @@ def _source_task_ids(material_ids: list[int], artifact: dict[str, Any] | None) -
 def parse_material_ids(raw: Any) -> list[int]:
     """把会话行的 ``task_id`` 列解析成材料 id 列表（非多选键 → 空列表）。
 
-    多选键形如 ``"12,13|q<16hex>"``；单材料会话是纯数字，解析为空列表。
+    多选键形如 ``"12,13|q<16hex>"``；自动检索键形如 ``"auto|q<16hex>"``，解析为空列表。
     """
     text = str(raw or "").strip()
-    if MATERIAL_KEY_SEPARATOR not in text:  # 单材料键（纯数字）不是多选键
+    if MATERIAL_KEY_SEPARATOR not in text:  # 非多选键（纯数字/auto 前缀）按空列表处理
         return []
     head = text.split(MATERIAL_KEY_SEPARATOR, 1)[0]
     if not head or not all(part.isdigit() for part in head.split(",")):
@@ -357,8 +270,8 @@ def auto_key(question: str, material_ids: list[int] | None = None) -> str:
 def build_payload(store: Store, session: dict[str, Any], *, reused: bool) -> dict[str, Any]:
     """B 的响应白名单（契约 §4.1）；不含 reason/model/debug/transcript。
 
-    多选（goal=ask）会话的差异只有两处，且都是**同一批键**：``task_id=null``（锚点不对外，
-    它是 1..5 条材料）、``source_task_ids`` 覆盖全部选中材料。单材料会话逐字节不变。
+    会话（goal=ask）对外 ``task_id=null``（锚点不对外，它是 1..5 条材料），
+    ``source_task_ids`` 覆盖全部选中材料。
     """
     session_id = str(session["id"])
     status = str(session["status"])
@@ -408,7 +321,6 @@ def build_payload(store: Store, session: dict[str, Any], *, reused: bool) -> dic
 
 
 __all__ = [
-    "ACTION_ITEM_KEYS",
     "ARTIFACT_KEYS",
     "GOAL_ASK",
     "MAX_MATERIALS",

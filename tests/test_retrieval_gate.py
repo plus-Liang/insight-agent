@@ -48,15 +48,10 @@ class _Chat:
         return ChatResult(content=reply, model="fake")
 
 
-class _Tool:
-    def __init__(self, client) -> None:
-        self._client = client
-
-
 class _Stub(StepExecutionMixin):
     def __init__(self, materials, chat_client=None, selected="unset") -> None:
         self.materials_client = materials
-        self.extract_actions_tool = _Tool(chat_client)
+        self.client = chat_client
         self.log = _Log()
         self._selected = selected
 
