@@ -16,7 +16,7 @@ import pytest
 
 from app.orchestrator import steps as steps_module
 from app.orchestrator.plan import RunContext
-from app.orchestrator.steps import StepExecutionMixin, _looks_anaphoric
+from app.orchestrator.steps import StepExecutionMixin, _is_latest_anaphora, _looks_anaphoric
 
 
 class _Log:
@@ -106,13 +106,38 @@ def test_anaphoric_question_resolves_to_recent_material_via_gate() -> None:
     )
     stub = _Stub(_Materials(MATERIALS), store)
 
-    ctx = _ctx("上次那个会说了什么")
+    # 带实词（材料/结论）→ 不算"最近一次"式指代，要走相关性闸挑
+    ctx = _ctx("刚才那份材料的联调结论")
     stub._step_retrieve_materials(ctx)
 
     # 指代句里没有可检索实词，只能靠"最近用过的材料" + 闸指认
     assert ctx.material_ids == ["927"]
     assert any(name == "anaphora_resolved" for name, _ in stub.log.events)
     assert ctx.hint_material_ids == []  # 不污染审计字段
+
+
+def test_latest_anaphora_takes_newest_material_without_model_call() -> None:
+    store = _Store(
+        sessions=[{"id": "s-old"}],
+        metas={"s-old": json.dumps(["927", "928"])},
+    )
+    stub = _Stub(_Materials(MATERIALS), store)
+    calls: list = []
+    stub._select_relevant = lambda ctx, candidates: calls.append(candidates) or ["55"]
+
+    ctx = _ctx("上次那个会说了什么？")
+    stub._step_retrieve_materials(ctx)
+
+    assert ctx.material_ids == ["927"]  # 最近一次用过的材料，按会话倒序
+    assert calls == []  # 没有花模型调用
+    assert any(name == "anaphora_latest" for name, _ in stub.log.events)
+
+
+def test_latest_anaphora_detection_excludes_hints_with_content_words() -> None:
+    assert _is_latest_anaphora("上次那个会说了什么？") is True
+    assert _is_latest_anaphora("上次那个复盘会的结论是什么？") is False  # 有实词"复盘"
+    assert _is_latest_anaphora("联调现在什么进度") is False
+    assert _is_latest_anaphora("上次那个会说了什么" + "然后呢" * 6) is False  # 太长
 
 
 def test_recent_material_ids_skips_current_session_and_dedupes() -> None:

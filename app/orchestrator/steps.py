@@ -64,6 +64,13 @@ _LONG_QUESTION = 15
 _ANAPHORA_PATTERN = re.compile(r"(那个|那份|那篇|那次|那回|上次|上回|刚才|刚刚|之前那个|这件事|那件事|它)")
 _ANAPHORA_RECENT_MATERIALS = 3
 
+#: "最近一次"式指代（没有实词线索）：直接取最近用过的材料，不再花一次模型判定。
+_LATEST_ANAPHORA = re.compile(r"(上次|上回|刚才|刚刚)")
+_LATEST_MAX_CHARS = 12
+
+#: 判断"有没有实词线索"时用的关键词（把时间指代词本身排除，否则"上次那个会"永远算有线索）。
+_CONTENT_KEYWORDS = tuple(word for word in _TASK_KEYWORDS if word not in ("上次", "上个月", "上周"))
+
 
 def _looks_anaphoric(question: str) -> bool:
     """问题里是否带指代词（"上次那个会"）。只做粗筛：短句 + 命中指代词即可。"""
@@ -71,6 +78,19 @@ def _looks_anaphoric(question: str) -> bool:
     if not text or len(text) > 40:
         return False
     return bool(_ANAPHORA_PATTERN.search(text))
+
+
+def _is_latest_anaphora(question: str) -> bool:
+    """"上次那个会说了什么"这类**没有实词线索**的最近指代：直接按"最近用过的材料"回答。
+
+    带材料关键词（复盘/待办/结论…）或句子偏长时不算——那种要交给相关性闸在候选里挑。
+    """
+    text = (question or "").strip()
+    if not text or len(text) > _LATEST_MAX_CHARS:
+        return False
+    if any(word in text for word in _CONTENT_KEYWORDS):
+        return False
+    return bool(_LATEST_ANAPHORA.search(text))
 
 
 #: P1 长期记忆：全库材料清单很短一段时间内复用，避免每问一次都翻 10 页。
@@ -251,13 +271,21 @@ class StepExecutionMixin:
             recent = self._recent_material_ids(ctx, limit=_ANAPHORA_RECENT_MATERIALS)
             candidates = [by_id[task] for task in recent if task in by_id]
             if candidates:
-                picked = self._select_relevant(ctx, candidates)
-                if picked:
-                    ids = picked
+                if _is_latest_anaphora(ctx.question):
+                    # "上次那个会说了什么"：没有实词可检索，最贴近用户直觉的就是最近一次
+                    ids = [str(candidates[0].get("task_id"))]
                     self.log.info(
-                        "anaphora_resolved",
-                        extra={"session_id": ctx.session_id, "materials": len(ids)},
+                        "anaphora_latest",
+                        extra={"session_id": ctx.session_id, "material": ids[0]},
                     )
+                else:
+                    picked = self._select_relevant(ctx, candidates)
+                    if picked:
+                        ids = picked
+                        self.log.info(
+                            "anaphora_resolved",
+                            extra={"session_id": ctx.session_id, "materials": len(ids)},
+                        )
         # D-382：用户选的材料只作"提示"——先在这几条里检索，无命中再全库
         if ctx.hint_material_ids:
             hint_set = {str(value) for value in ctx.hint_material_ids}
