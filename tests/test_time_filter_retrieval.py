@@ -138,3 +138,15 @@ def test_materials_without_time_are_excluded_from_window() -> None:
     stub._step_retrieve_materials(ctx)
 
     assert ctx.material_ids == []  # 缺时间字段的材料不参与时间过滤，也不算命中
+
+
+def test_window_has_materials_but_none_match_mentions_count() -> None:
+    stub = _Stub(_Materials(MATERIALS))
+
+    ctx = _ctx("最近3天量子计算退相干时间是多少？")
+    stub._step_retrieve_materials(ctx)
+
+    summary = ctx.artifact["summary"]
+    assert "最近3天" in summary
+    assert "没有找到和这个问题相关的" in summary
+    assert ctx.material_ids == []

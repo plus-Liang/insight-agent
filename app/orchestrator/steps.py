@@ -224,7 +224,7 @@ class StepExecutionMixin:
             self._mark_no_materials(ctx)
             return StepOutcome()
         # D-404：问题里带时间短语（"上个月那个会"）→ 先按材料时间筛，再检索
-        filtered = self._apply_time_window(ctx, items)
+        filtered, window_label, window_count = self._apply_time_window(ctx, items)
         if filtered is None:
             return StepOutcome()  # 时间窗内没有材料：已写入说明性产物
         items = filtered
@@ -286,8 +286,11 @@ class StepExecutionMixin:
         if not ids:
             ids = matched_ids(index.search(ctx.question, limit=8))
         if not ids:
-            # R2：不再用"最近 N 份"兜底，明确说没找到
-            self._mark_no_materials(ctx)
+            # R2：不再用"最近 N 份"兜底，明确说没找到；带时间窗时说明"筛了多少份"
+            if window_label:
+                self._mark_no_match_in_window(ctx, window_label, window_count)
+            else:
+                self._mark_no_materials(ctx)
             return StepOutcome()
         ctx.material_ids = ids
         # 自动检索会话没有"当前任务"锚点：用命中的第一条材料当锚点（回答工具的 task_id）
@@ -312,16 +315,17 @@ class StepExecutionMixin:
 
     def _apply_time_window(
         self, ctx: RunContext, items: list[dict[str, Any]]
-    ) -> list[dict[str, Any]] | None:
+    ) -> tuple[list[dict[str, Any]] | None, str | None, int]:
         """D-404：问题里有时间短语（"上个月那个会"）就按材料时间筛一遍。
 
-        返回筛后的材料；``None`` 表示"时间窗内没有材料"，此时已把说明性产物写进 ctx
+        返回 ``(筛后的材料, 时间窗标签, 筛出条数)``；材料为 ``None`` 表示"时间窗内没有材料"，
+        此时已把说明性产物写进 ctx
         （不让下游当成"没找到任何材料"的通用文案，用户能看出是时间条件的问题）。
-        没有时间短语 / 解析不出 → 原样返回，不影响原有检索。
+        没有时间短语 / 解析不出 → 原样返回且标签为 ``None``，不影响原有检索。
         """
         window = parse_time_window(ctx.question)
         if window is None:
-            return items
+            return items, None, len(items)
 
         kept: list[dict[str, Any]] = []
         newest: datetime | None = None
@@ -346,7 +350,7 @@ class StepExecutionMixin:
             },
         )
         if kept:
-            return kept
+            return kept, window.label, len(kept)
 
         hint = ""
         if newest is not None:
@@ -361,7 +365,7 @@ class StepExecutionMixin:
             "notes": [],
             "sources": [],
         }
-        return None
+        return None, window.label, 0
 
     def _recent_material_ids(self, ctx: RunContext, *, limit: int = 3) -> list[str]:
         """D-390：该用户最近几次对话用过的材料 id（按会话时间倒序，去重，≤limit）。
@@ -529,6 +533,19 @@ class StepExecutionMixin:
         ctx.materials = []
         ctx.artifact = {
             "summary": "没有找到与这个问题相关的材料。可以换个说法，或在输入框里选 1–5 份材料再问。",
+            "notes": [],
+            "sources": [],
+        }
+
+    def _mark_no_match_in_window(self, ctx: RunContext, window: str, count: int) -> None:
+        """D-404：时间窗内有材料、但和问题对不上时，明说"按时间筛了多少份"。"""
+        ctx.material_ids = []
+        ctx.materials = []
+        ctx.artifact = {
+            "summary": (
+                f"按「{window}」筛出 {count} 份材料，但没有找到和这个问题相关的。"
+                "可以说得更具体一点，或者换个时间说法。"
+            ),
             "notes": [],
             "sources": [],
         }
