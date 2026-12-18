@@ -60,6 +60,19 @@ _TASK_KEYWORDS = (
 #: 长句基本都在说事（闲聊很少这么长）；只有短且无信号的句子才调模型判定。
 _LONG_QUESTION = 15
 
+#: D-390：纯指代提问的识别与"最近会话材料"取几条。
+_ANAPHORA_PATTERN = re.compile(r"(那个|那份|那篇|那次|那回|上次|上回|刚才|刚刚|之前那个|这件事|那件事|它)")
+_ANAPHORA_RECENT_MATERIALS = 3
+
+
+def _looks_anaphoric(question: str) -> bool:
+    """问题里是否带指代词（"上次那个会"）。只做粗筛：短句 + 命中指代词即可。"""
+    text = (question or "").strip()
+    if not text or len(text) > 40:
+        return False
+    return bool(_ANAPHORA_PATTERN.search(text))
+
+
 #: P1 长期记忆：全库材料清单很短一段时间内复用，避免每问一次都翻 10 页。
 #: 设 0 关闭（当次进程内不缓存）；默认 60 秒——足够覆盖"连问几句"的场景，
 #: 又不至于让刚做完的纪要长时间查不到。
@@ -231,6 +244,20 @@ class StepExecutionMixin:
             return []
 
         ids: list[str] = []
+        # D-390：纯指代提问（"上次那个会""刚才那份"）没有可检索的实词，BM25 只会撞到无关
+        # 材料。用户没手动选材料时，先把「最近几次对话用过的材料」交给同一个相关性闸去指认；
+        # 闸能挑出来就用，挑不出来仍走下面的 hint→全库原路径（不改变"无命中不兜底"）。
+        if not ctx.hint_material_ids and _looks_anaphoric(ctx.question):
+            recent = self._recent_material_ids(ctx, limit=_ANAPHORA_RECENT_MATERIALS)
+            candidates = [by_id[task] for task in recent if task in by_id]
+            if candidates:
+                picked = self._select_relevant(ctx, candidates)
+                if picked:
+                    ids = picked
+                    self.log.info(
+                        "anaphora_resolved",
+                        extra={"session_id": ctx.session_id, "materials": len(ids)},
+                    )
         # D-382：用户选的材料只作"提示"——先在这几条里检索，无命中再全库
         if ctx.hint_material_ids:
             hint_set = {str(value) for value in ctx.hint_material_ids}
@@ -248,10 +275,60 @@ class StepExecutionMixin:
         ctx.material_ids = ids
         # 自动检索会话没有"当前任务"锚点：用命中的第一条材料当锚点（回答工具的 task_id）
         ctx.task_id = ids[0]
+        # D-390：把这次实际用到的材料记进 session 元数据，下一轮"上次那个会"才有得指认
+        self._remember_materials(ctx, ids)
         self.log.info(
             "auto_retrieved", extra={"session_id": ctx.session_id, "materials": len(ids)}
         )
         return StepOutcome()
+
+    def _remember_materials(self, ctx: RunContext, ids: list[str]) -> None:
+        """把本次实际检索到的材料 id 写入会话元数据（供 D-390 的跨会话指代使用）。"""
+        store = getattr(self, "store", None)
+        setter = getattr(store, "set_meta", None)
+        if setter is None:
+            return
+        try:
+            setter(ctx.session_id, "material_ids", json.dumps([str(value) for value in ids]))
+        except Exception:  # pragma: no cover - 写元数据失败不影响本轮回答
+            pass
+
+    def _recent_material_ids(self, ctx: RunContext, *, limit: int = 3) -> list[str]:
+        """D-390：该用户最近几次对话用过的材料 id（按会话时间倒序，去重，≤limit）。
+
+        只读 B 自己的会话元数据（``run_meta.material_ids``），不碰正文、不调模型；
+        任何异常都返回空列表——这是"锦上添花"的软提示，失败不该拖垮检索。
+        """
+        store = getattr(self, "store", None)
+        if store is None:
+            return []
+        try:
+            rows = store.list_sessions(ctx.user_id, limit=20)
+        except Exception:  # pragma: no cover - 存储异常不影响主链路
+            return []
+        collected: list[str] = []
+        for row in rows or []:
+            # session 表的主键列名是 id（不是 session_id）；兼容两种取值便于测试与未来改名。
+            session_id = str(row.get("id") or row.get("session_id") or "")
+            if not session_id or session_id == ctx.session_id:
+                continue
+            try:
+                raw = store.get_meta(session_id, "material_ids")
+            except Exception:  # pragma: no cover
+                continue
+            if not raw:
+                continue
+            try:
+                values = json.loads(raw)
+            except (TypeError, ValueError):
+                continue
+            for value in values or []:
+                key = str(value)
+                if key and key not in collected:
+                    collected.append(key)
+            if len(collected) >= limit:
+                break
+        return collected[:limit]
 
     def _classify_intent(self, ctx: RunContext) -> str:
         """D-384：闲聊 / 办事 / 不明 三分流。
