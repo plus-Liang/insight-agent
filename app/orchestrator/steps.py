@@ -349,6 +349,7 @@ class StepExecutionMixin:
                 "kept": len(kept),
             },
         )
+        ctx.time_window = window.label
         if kept:
             return kept, window.label, len(kept)
 
@@ -608,6 +609,7 @@ class StepExecutionMixin:
                 user_id=ctx.user_id,
                 anchor_task_id=ctx.task_id,
                 history=ctx.history,
+                time_window=ctx.time_window,
             )
         except AnswerQuestionSchemaError as exc:
             ctx.llm_calls += exc.llm_calls

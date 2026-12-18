@@ -41,6 +41,8 @@ class RunContext:
     history: list[dict[str, Any]] = field(default_factory=list)
     #: D-382 自动检索的"提示材料"：用户选的材料优先检索，无命中再全库。
     hint_material_ids: list[str] = field(default_factory=list)
+    #: D-404 时间窗标签（"上个月"/"最近3天"…）；非空表示材料已按时间筛过。
+    time_window: str | None = None
 
 
 @dataclass(frozen=True)

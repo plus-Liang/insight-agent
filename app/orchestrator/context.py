@@ -175,6 +175,8 @@ def build_multi_context(
     materials: list[dict[str, Any]] | None,
     question: str,
     history: list[dict[str, Any]] | None = None,
+    *,
+    time_window: str | None = None,
 ) -> dict[str, Any]:
     """多选会话的上下文：每条材料只带摘要/要点/片段（单材料 8 段、多材料各 4 段，总封顶 24）。
 
@@ -209,6 +211,10 @@ def build_multi_context(
         "question": (question or "").strip()[:MAX_QUESTION_CHARS],
         "materials": items,
     }
+    # D-404：材料已按时间短语筛过时，告诉模型"这是筛过的范围"，
+    # 否则它会对着材料说"材料里没有上个月的内容"（明明已经筛过）。
+    if time_window:
+        context["time_window"] = time_window
     conversation = _conversation(history)
     if conversation:
         context["conversation"] = conversation

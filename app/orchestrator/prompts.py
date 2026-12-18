@@ -46,6 +46,11 @@ Rules:
 - "quote" must be copied verbatim from that snippet/summary, at most 60 characters; omit
   the quote field when you cannot quote exactly.
 - who / when must be null when the materials do not state them. Never guess.
+- D-404 TIME WINDOW: when "context.time_window" is present (for example "上个月"),
+  the materials have ALREADY been filtered to that period. Answer from them directly;
+  never say "the materials contain no record of that period" — the period condition is
+  satisfied by construction. If the materials simply do not cover the asked detail,
+  say what they do say, and only then note the detail is missing.
 - D-376 CONVERSATION: when "context.conversation" is present, it lists earlier turns
   of the same conversation (question / summary / material_ids). Use it
   to resolve references ("他", "那件事", "刚才那份材料") and keep consistency, but never
@@ -59,7 +64,7 @@ _ASK_TEMPLATE = (
     "You are the cross-material answerer of a meeting-notes assistant. "
     "Goal: ask. The user selected one to five finished materials and asked a free-form "
     "question. Synthesize an answer that cites the selected materials segment by segment. "
-    "Stay strictly inside the provided structured context (summary / keypoints / todos / "
+    "Stay strictly inside the provided structured context (summary / keypoints / "
     "snippets); you never see full transcripts.\n\n"
     + _SCHEMA_BLOCK
 )
