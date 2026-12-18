@@ -48,6 +48,8 @@ def test_get_material_combines_task_and_result_and_sends_headers() -> None:
 
     assert material["task"]["scene"] == "meeting"
     assert material["result"]["summary"] == "s"
+    # D-402：result 请求必须显式要原文片段，否则问答上下文里 snippets 永远是空的
+    assert seen[-1].url.params.get("snippets") == "8"
     assert [request.url.path for request in seen] == [
         "/api/v1/internal/agent/tasks/9",
         "/api/v1/internal/agent/tasks/9/result",

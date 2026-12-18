@@ -32,6 +32,8 @@ DEFAULT_TIMEOUT_S = 60.0
 CONNECT_TIMEOUT_S = 5.0
 MAX_TOKENS = 8192
 MAX_TEMPERATURE = 0.7
+#: D-402：向 A 请求的原文片段条数（A 侧上限 20；B 的上下文再按材料数裁到 8/4）
+MAX_SNIPPETS_REQUESTED = 8
 
 
 class AClientError(RuntimeError):
@@ -222,10 +224,19 @@ class AInternalClient:
         return payload
 
     def get_material(self, task_id: str | int, user_id: str | int) -> dict[str, Any]:
-        """任务元数据 + 结构化结果（A 的 result 端点本身就无 transcript 字段）。"""
+        """任务元数据 + 结构化结果 + 原文片段（D-402）。
+
+        A 的 result 端点默认不返回片段（保持旧响应体积），这里显式请求前
+        ``MAX_SNIPPETS_REQUESTED`` 段：B 侧上下文再按「单材料 8 / 多材料各 4」裁一次。
+        之前没带这个参数，导致问答上下文里 ``snippets`` 一直是空数组，模型只能看摘要和要点。
+        """
         task = self.get_task(task_id, user_id)
         safe_id = quote(str(task_id), safe="")
-        result = self._request("GET", f"/api/v1/internal/agent/tasks/{safe_id}/result", user_id=user_id)
+        result = self._request(
+            "GET",
+            f"/api/v1/internal/agent/tasks/{safe_id}/result?snippets={MAX_SNIPPETS_REQUESTED}",
+            user_id=user_id,
+        )
         if not isinstance(result, dict):
             raise ABadResponseError("A internal result payload must be a JSON object")
         return {"task": task, "result": result}
