@@ -1,4 +1,4 @@
-"""D-401：回答时给多少段原文（单材料 8 / 多材料各 4 / 总封顶 24）。
+"""D-401：回答时给多少段原文（单材料 8 / 多材料各 3 / 总封顶 15）。
 
 回归背景：原来固定 3 段，一场 27 分钟的会模型只看到 3 句，问细节容易答"材料里没提"。
 """
@@ -55,15 +55,15 @@ def test_total_snippet_budget_is_capped() -> None:
 def test_budget_stops_when_cap_reached(monkeypatch) -> None:
     import app.orchestrator.context as ctx
 
-    monkeypatch.setattr(ctx, "MAX_SNIPPETS_TOTAL", 6)
+    monkeypatch.setattr(ctx, "MAX_SNIPPETS_TOTAL", 5)
     materials = [_material(1, 50), _material(2, 50)]
 
     context = build_multi_context(materials, "q")
 
     counts = [len(item["snippets"]) for item in context["materials"]]
-    assert sum(counts) == 6
-    assert counts[0] == SNIPPETS_MULTI  # 第一份仍按每份 4 段
-    assert counts[1] == 6 - SNIPPETS_MULTI  # 第二份只拿剩余额度
+    assert sum(counts) == 5
+    assert counts[0] == SNIPPETS_MULTI  # 第一份仍按每份 3 段
+    assert counts[1] == 5 - SNIPPETS_MULTI  # 第二份只拿剩余额度
 
 
 def test_short_material_keeps_what_it_has() -> None:

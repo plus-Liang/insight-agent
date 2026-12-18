@@ -17,8 +17,10 @@ from app.orchestrator.session_contract import MAX_MATERIALS
 
 #: D-401：回答时给多少段原文——单材料给足（细节问答需要），多材料按份均摊（防上下文爆炸）。
 SNIPPETS_SINGLE = 8
-SNIPPETS_MULTI = 4
-MAX_SNIPPETS_TOTAL = 24
+#: 多材料按份给 3 段：5 份材料最坏情况下上下文与改动前持平；实测 4 段会让 3 份材料的
+#: 长会话 p95 涨到 37s（D-401 对照实验），3 段在收益与时延之间更稳。
+SNIPPETS_MULTI = 3
+MAX_SNIPPETS_TOTAL = 15
 SNIPPET_CHARS = 500
 MAX_SPEAKER_CHARS = 32
 MAX_KEYPOINTS = 10
