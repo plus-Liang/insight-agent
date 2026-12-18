@@ -16,6 +16,7 @@ from datetime import datetime
 from typing import Any, Callable
 
 from app.a_client import AClientError
+from app.knowledge.hybrid import hybrid_rank
 from app.orchestrator.errors import (
     PASSTHROUGH_CODES,
     SCHEMA_INVALID,
@@ -59,6 +60,33 @@ _LONG_QUESTION = 15
 #: D-390：纯指代提问的识别与"最近会话材料"取几条。
 _ANAPHORA_PATTERN = re.compile(r"(那个|那份|那篇|那次|那回|上次|上回|刚才|刚刚|之前那个|这件事|那件事|它)")
 _ANAPHORA_RECENT_MATERIALS = 3
+
+#: D-406：问题指向"这一段/这里/这句"，需要取命中处前后连续原文，而不是分散片段。
+_WINDOW_PATTERN = re.compile(r"(这段|这一段|这里|这句|这一句|刚才那段|刚才那句|这段录音|这分钟|前面那段|后面那段)")
+_WINDOW_WORD = re.compile(r"(这段|这一段|这里|这句|这一句|刚才那段|刚才那句|这段录音|这分钟|前面那段|后面那段|讲了什么|说了什么|什么意思|是什么|讲了啥|说了啥)")
+_WINDOW_RADIUS = 3
+
+
+def _looks_like_window_question(question: str) -> bool:
+    """问题是否在指"这一段"（决定要不要取连续窗口而不是固定片段）。"""
+    return bool(_WINDOW_PATTERN.search(question or ""))
+
+
+_EMBEDDER: Any = None  # None=未初始化；False=不可用；否则为 LocalEmbedder
+
+
+def _get_embedder() -> Any:
+    """D-408：进程内单例本地句向量；模型文件不在/加载失败 → None（语义兜底自动跳过）。"""
+    global _EMBEDDER
+    if _EMBEDDER is None:
+        try:
+            from app.knowledge.local_embed import LocalEmbedder
+
+            candidate = LocalEmbedder()
+            _EMBEDDER = candidate if candidate.available else False
+        except Exception:  # pragma: no cover - 环境缺依赖时静默降级
+            _EMBEDDER = False
+    return None if _EMBEDDER is False else _EMBEDDER
 
 #: "最近一次"式指代（没有实词线索）：直接取最近用过的材料，不再花一次模型判定。
 _LATEST_ANAPHORA = re.compile(r"(上次|上回|刚才|刚刚)")
@@ -232,8 +260,25 @@ class StepExecutionMixin:
         index.build(items)
         by_id = {str(item.get("task_id")): item for item in items}
         question_grams = self._query_grams(ctx.question)
+        # D-407：检索轨迹（意图/时间窗/BM25 命中/闸结果/最终材料），落 run_meta 供排障
+        trace: dict[str, Any] = {
+            "question": (ctx.question or "")[:200],
+            "intent": intent,
+            "hints": list(ctx.hint_material_ids),
+            "time_window": window_label,
+            "materials_total": len(items),
+            "bm25_top": [],
+            "gate": None,
+            "anaphora": None,
+            "semantic_fallback": False,
+            "final_ids": [],
+        }
 
         def matched_ids(hits: list[Any]) -> list[str]:
+            trace["bm25_top"] = [
+                {"task_id": str(hit.task_id), "score": round(float(hit.score), 3)}
+                for hit in hits[:8]
+            ]
             candidates = []
             for hit in hits:
                 item = by_id.get(str(hit.task_id))
@@ -242,6 +287,7 @@ class StepExecutionMixin:
             if not candidates:
                 return []
             selected = self._select_relevant(ctx, candidates)
+            trace["gate"] = "skipped" if selected is None else selected
             if selected is not None:
                 return selected  # [] 表示"判定为都不相关"，不再兜底
             # 判定失败（None）时的确定性兜底：只保留 BM25 排名最高、且与问题至少共享
@@ -263,6 +309,7 @@ class StepExecutionMixin:
                 if _is_latest_anaphora(ctx.question):
                     # "上次那个会说了什么"：没有实词可检索，最贴近用户直觉的就是最近一次
                     ids = [str(candidates[0].get("task_id"))]
+                    trace["anaphora"] = "latest"
                     self.log.info(
                         "anaphora_latest",
                         extra={"session_id": ctx.session_id, "material": ids[0]},
@@ -271,6 +318,7 @@ class StepExecutionMixin:
                     picked = self._select_relevant(ctx, candidates)
                     if picked:
                         ids = picked
+                        trace["anaphora"] = "gate"
                         self.log.info(
                             "anaphora_resolved",
                             extra={"session_id": ctx.session_id, "materials": len(ids)},
@@ -286,6 +334,11 @@ class StepExecutionMixin:
         if not ids:
             ids = matched_ids(index.search(ctx.question, limit=8))
         if not ids:
+            # D-408：BM25 一个都没命中时，用本地向量做一次语义兜底（只在这时跑，成本可控）
+            ids = self._semantic_fallback(ctx, index, items, trace)
+        if not ids:
+            trace["final_ids"] = []
+            self._record_trace(ctx, trace)
             # R2：不再用"最近 N 份"兜底，明确说没找到；带时间窗时说明"筛了多少份"
             if window_label:
                 self._mark_no_match_in_window(ctx, window_label, window_count)
@@ -293,6 +346,8 @@ class StepExecutionMixin:
                 self._mark_no_materials(ctx)
             return StepOutcome()
         ctx.material_ids = ids
+        trace["final_ids"] = list(ids)
+        self._record_trace(ctx, trace)
         # 自动检索会话没有"当前任务"锚点：用命中的第一条材料当锚点（回答工具的 task_id）
         ctx.task_id = ids[0]
         # D-390：把这次实际用到的材料记进 session 元数据，下一轮"上次那个会"才有得指认
@@ -301,6 +356,61 @@ class StepExecutionMixin:
             "auto_retrieved", extra={"session_id": ctx.session_id, "materials": len(ids)}
         )
         return StepOutcome()
+
+    def _record_trace(self, ctx: RunContext, trace: dict[str, Any]) -> None:
+        """D-407：检索轨迹落 run_meta + 日志（只读排查用，不含正文）。"""
+        try:
+            self.log.info(
+                "retrieval_trace",
+                extra={"session_id": ctx.session_id, "trace": trace},
+            )
+        except Exception:  # pragma: no cover - 日志失败不影响主链路
+            pass
+        setter = getattr(getattr(self, "store", None), "set_meta", None)
+        if setter is None:
+            return
+        try:
+            setter(ctx.session_id, "retrieval_trace", json.dumps(trace, ensure_ascii=False))
+        except Exception:  # pragma: no cover
+            pass
+
+    def _semantic_fallback(
+        self,
+        ctx: RunContext,
+        index: MaterialIndex,
+        items: list[dict[str, Any]],
+        trace: dict[str, Any],
+    ) -> list[str]:
+        """D-408：BM25 零命中时，用本地向量（BM25+cosine 混合）再召回一次。
+
+        只在"什么都没搜到"时触发：代价是可接受的一次性本地推理（结果有 LRU 缓存），
+        避免"换个说法就找不到"。模型不可用/异常一律当作不可用，不影响原逻辑。
+        """
+        embedder = _get_embedder()
+        if embedder is None or not items:
+            return []
+        try:
+            hits = index.search(ctx.question, limit=max(1, len(items)))
+            result = hybrid_rank(question=ctx.question, items=items, hits=hits, embedder=embedder)
+        except Exception as exc:  # pragma: no cover - 防御：检索不能因为向量而挂
+            self.log.warning(
+                "semantic_fallback_failed",
+                extra={"session_id": ctx.session_id, "error": type(exc).__name__},
+            )
+            return []
+        candidates = list(result.candidates or [])[:8]
+        if not candidates:
+            return []
+        picked = self._select_relevant(ctx, candidates)
+        trace["semantic_fallback"] = True
+        trace["semantic_candidates"] = [str(item.get("task_id")) for item in candidates]
+        if not picked:
+            return []
+        self.log.info(
+            "semantic_fallback_used",
+            extra={"session_id": ctx.session_id, "materials": len(picked)},
+        )
+        return picked
 
     def _remember_materials(self, ctx: RunContext, ids: list[str]) -> None:
         """把本次实际检索到的材料 id 写入会话元数据（供 D-390 的跨会话指代使用）。"""
@@ -582,8 +692,11 @@ class StepExecutionMixin:
         if ctx.artifact is not None:  # 检索无命中：跳过材料读取
             return StepOutcome()
         materials: list[dict[str, Any]] = []
+        window_question = _looks_like_window_question(ctx.question)
         for task_id in ctx.material_ids:
-            material = self.get_material_tool.run(task_id, ctx.user_id)
+            # D-406：问题指向"这段/这里"时，第一份材料多取几段，供窗口裁剪
+            limit = 20 if (window_question and str(task_id) == str(ctx.material_ids[0])) else 8
+            material = self._load_material(task_id, ctx.user_id, limit)
             task = material.get("task") if isinstance(material, dict) else {}
             task = task if isinstance(task, dict) else {}
             status = task.get("status")
@@ -593,11 +706,52 @@ class StepExecutionMixin:
                     extra={"session_id": ctx.session_id, "task_id": task_id, "status": status},
                 )
                 raise ToolFailureError("task is not DONE")
+            if window_question and str(task_id) == str(ctx.material_ids[0]):
+                span = self._pick_window_span(ctx.question, material)
+                if span is not None:
+                    ctx.window_task_id = str(task_id)
+                    ctx.window_span = span
+                    self.log.info(
+                        "window_mode_applied",
+                        extra={"session_id": ctx.session_id, "task_id": str(task_id),
+                               "span": span},
+                    )
             materials.append(material)
         if not materials:
             raise ToolFailureError("no materials to answer")
         ctx.materials = materials
         return StepOutcome()
+
+    def _load_material(self, task_id: Any, user_id: Any, snippet_limit: int) -> dict[str, Any]:
+        """优先用支持片段数参数的客户端；测试/旧注入的假工具只接受两个参数。"""
+        try:
+            return self.get_material_tool.run(task_id, user_id, snippet_limit=snippet_limit)
+        except TypeError:
+            return self.get_material_tool.run(task_id, user_id)
+
+    def _pick_window_span(self, question: str, material: dict[str, Any]) -> tuple[int, int] | None:
+        """在材料片段里找与问题最相近的一段，返回它前后各 3 段的窗口（1 起，含端点）。"""
+        result = material.get("result") if isinstance(material, dict) else None
+        result = result if isinstance(result, dict) else {}
+        snippets = [s for s in (result.get("snippets") or []) if isinstance(s, dict)]
+        if not snippets:
+            return None
+        anchors = _WINDOW_WORD.sub("", question or "").strip()
+        grams = self._query_grams(anchors)
+        if not grams:
+            return None
+        best_index, best_score = None, 0
+        for index, snippet in enumerate(snippets):
+            text = str(snippet.get("text") or "")
+            score = sum(1 for gram in grams if gram in text)
+            if score > best_score:
+                best_index, best_score = index, score
+        if best_index is None:
+            return None
+        center = best_index + 1  # 1 起
+        start = max(1, center - _WINDOW_RADIUS)
+        end = min(len(snippets), center + _WINDOW_RADIUS)
+        return start, end
 
     def _step_answer_question(self, ctx: RunContext) -> StepOutcome:
         if ctx.artifact is not None:  # 检索无命中：直接返回"没找到"的产物
@@ -615,6 +769,11 @@ class StepExecutionMixin:
                 anchor_task_id=ctx.task_id,
                 history=ctx.history,
                 time_window=ctx.time_window,
+                window=(
+                    (ctx.window_task_id, ctx.window_span[0], ctx.window_span[1])
+                    if ctx.window_task_id and ctx.window_span
+                    else None
+                ),
             )
         except AnswerQuestionSchemaError as exc:
             ctx.llm_calls += exc.llm_calls

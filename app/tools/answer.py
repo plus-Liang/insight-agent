@@ -62,6 +62,7 @@ class AnswerQuestionTool:
         anchor_task_id: str | int,
         history: list[dict[str, Any]] | None = None,
         time_window: str | None = None,
+        window: tuple[str, int, int] | None = None,
     ) -> AnswerQuestionResult:
         if not materials:
             raise SchemaError("no materials for a multi-material question")
@@ -81,7 +82,9 @@ class AnswerQuestionTool:
             if value > 0:
                 material_ids.append(value)
         # 上下文只带白名单字段（摘要/要点/片段），由 build_multi_context 统一裁剪
-        context = build_multi_context(materials, question_text, history, time_window=time_window)
+        context = build_multi_context(
+            materials, question_text, history, time_window=time_window, window=window
+        )
         messages = build_messages(ASK_GOAL, context)
         response = self._client.chat(
             user_id=user_id,

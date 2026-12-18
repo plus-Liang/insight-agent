@@ -150,13 +150,21 @@ MAX_QUESTION_CHARS = 500
 MATERIAL_TITLE_CHARS = 120
 
 
-def _indexed_snippets(result: dict[str, Any], limit: int = SNIPPETS_MULTI) -> list[dict[str, Any]]:
+def _indexed_snippets(
+    result: dict[str, Any],
+    limit: int = SNIPPETS_MULTI,
+    *,
+    keep_range: tuple[int, int] | None = None,
+) -> list[dict[str, Any]]:
     """带段号的片段：``index`` 从 1 起，作为模型引用时的 ``turn``（= 「第 N 段」）。
 
     仍复用 :func:`_snippets` 的白名单裁剪（≤3 段、每段 ≤500 字、只留 text/speaker/line）。
     """
     indexed: list[dict[str, Any]] = []
     for index, snippet in enumerate(_snippets(result, limit), start=1):
+        # D-406 邻近窗口：段号仍用原始序号（引用/turn 指向原文第 N 段），只筛出窗口内
+        if keep_range is not None and not (keep_range[0] <= index <= keep_range[1]):
+            continue
         if isinstance(snippet, str):
             indexed.append({"index": index, "text": snippet})
         else:
@@ -177,6 +185,7 @@ def build_multi_context(
     history: list[dict[str, Any]] | None = None,
     *,
     time_window: str | None = None,
+    window: tuple[str, int, int] | None = None,
 ) -> dict[str, Any]:
     """多选会话的上下文：每条材料只带摘要/要点/片段（单材料 8 段、多材料各 4 段，总封顶 24）。
 
@@ -196,7 +205,12 @@ def build_multi_context(
         result = _dict(material.get("result"))
         task_id = task.get("task_id") or task.get("id")
         budget = max(0, min(per_material, remaining))
-        snippets = _indexed_snippets(result, budget) if budget else []
+        keep_range = None
+        if window is not None and str(task_id) == str(window[0]):
+            keep_range = (window[1], window[2])
+            # 窗口模式要在更长的片段列表里筛（A 侧按 snippet_limit 给到 20 段）
+            budget = max(budget, window[2])
+        snippets = _indexed_snippets(result, budget, keep_range=keep_range) if budget else []
         remaining -= len(snippets)
         items.append(
             {

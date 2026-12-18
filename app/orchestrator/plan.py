@@ -43,6 +43,9 @@ class RunContext:
     hint_material_ids: list[str] = field(default_factory=list)
     #: D-404 时间窗标签（"上个月"/"最近3天"…）；非空表示材料已按时间筛过。
     time_window: str | None = None
+    #: D-406 邻近窗口：问题指向"这段/这里"时，只取命中片段前后各 N 段连续原文。
+    window_task_id: str | None = None
+    window_span: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True)

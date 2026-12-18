@@ -16,5 +16,18 @@ class GetMaterialTool:
     def __init__(self, client: Any) -> None:
         self._client = client
 
-    def run(self, task_id: str | int, user_id: str | int) -> dict[str, Any]:
-        return normalize_material(self._client.get_material(task_id, user_id))
+    def run(
+        self,
+        task_id: str | int,
+        user_id: str | int,
+        *,
+        snippet_limit: int | None = None,
+    ) -> dict[str, Any]:
+        """D-406：``snippet_limit`` 透传给 A（窗口模式一次取更多段）；缺省用客户端默认。"""
+        if snippet_limit is None:
+            material = self._client.get_material(task_id, user_id)
+        else:
+            material = self._client.get_material(
+                task_id, user_id, snippet_limit=snippet_limit
+            )
+        return normalize_material(material)

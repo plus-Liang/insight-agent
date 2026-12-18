@@ -223,7 +223,13 @@ class AInternalClient:
             raise ABadResponseError("A internal task payload must be a JSON object")
         return payload
 
-    def get_material(self, task_id: str | int, user_id: str | int) -> dict[str, Any]:
+    def get_material(
+        self,
+        task_id: str | int,
+        user_id: str | int,
+        *,
+        snippet_limit: int = MAX_SNIPPETS_REQUESTED,
+    ) -> dict[str, Any]:
         """任务元数据 + 结构化结果 + 原文片段（D-402）。
 
         A 的 result 端点默认不返回片段（保持旧响应体积），这里显式请求前
@@ -232,9 +238,10 @@ class AInternalClient:
         """
         task = self.get_task(task_id, user_id)
         safe_id = quote(str(task_id), safe="")
+        limit = max(0, min(20, int(snippet_limit)))
         result = self._request(
             "GET",
-            f"/api/v1/internal/agent/tasks/{safe_id}/result?snippets={MAX_SNIPPETS_REQUESTED}",
+            f"/api/v1/internal/agent/tasks/{safe_id}/result?snippets={limit}",
             user_id=user_id,
         )
         if not isinstance(result, dict):
