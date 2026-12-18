@@ -146,7 +146,8 @@ def test_answer_question_tool_keeps_sources_and_drops_other_fields() -> None:
             {
                 "summary": "两份材料都在推进同一件事。",
                 "notes": ["仅依据摘要"],
-                "sources": [{"task_id": 951, "turn": 1, "quote": "预算周五前给"}],
+                # D-405：quote 必须逐字出自材料，这里用摘要原文
+                "sources": [{"task_id": 951, "turn": 1, "quote": "预算周五前出初稿"}],
                 "action_items": [{"what": "旧字段一律丢弃"}],
                 "debug": "dropped",
             },
@@ -159,7 +160,7 @@ def test_answer_question_tool_keeps_sources_and_drops_other_fields() -> None:
 
     assert set(result.artifact) == {"summary", "notes", "sources"}
     assert result.artifact["sources"] == [
-        {"task_id": 951, "turn": 1, "quote": "预算周五前给"},
+        {"task_id": 951, "turn": 1, "quote": "预算周五前出初稿"},
         {"task_id": 952, "turn": None, "quote": None},  # 未引用的材料补一条「无段号」
     ]
     assert result.tokens == 12 and result.llm_calls == 1

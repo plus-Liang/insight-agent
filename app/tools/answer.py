@@ -12,10 +12,14 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.log import get_logger
+from app.orchestrator.citation import drop_unverified_quotes, unverified_quotes
 from app.orchestrator.context import build_multi_context
 from app.orchestrator.prompts import ASK_GOAL, build_messages
 from app.orchestrator.session_contract import MAX_QUESTION_CHARS
 from app.schema import SchemaError, parse_answer_artifact
+
+logger = get_logger(__name__)
 
 
 class AnswerQuestionSchemaError(SchemaError):
@@ -91,12 +95,67 @@ class AnswerQuestionTool:
                 str(exc), tokens=response.total_tokens, raw_output=response.content
             ) from None
         artifact_dict = artifact.model_dump()
+        tokens = max(0, int(response.total_tokens))
+        llm_calls = 1
+        raw_output = response.content
+
+        # D-405：引用核验——quote 必须真能在材料里找到；不过关就带着反馈补全一次
+        bad = unverified_quotes(artifact_dict.get("sources") or [], materials)
+        if bad:
+            feedback = "\n".join(
+                f"- 引用「{item.quote}」在材料 {item.task_id} 里找不到原文"
+                for item in bad
+            )
+            repair_messages = messages + [
+                {"role": "assistant", "content": response.content},
+                {
+                    "role": "user",
+                    "content": (
+                        "你的输出里有引用无法在材料原文中找到：\n"
+                        f"{feedback}\n\n"
+                        "请修正：quote 必须逐字摘自材料的 summary / keypoints / snippets；"
+                        "找不到原文就删除该 quote（保留 task_id 即可），不要改写或编造。"
+                        "按原 JSON 结构重新输出完整对象。"
+                    ),
+                },
+            ]
+            repaired = self._client.chat(
+                user_id=user_id,
+                task_id=anchor_task_id,
+                messages=repair_messages,
+            )
+            tokens += max(0, int(repaired.total_tokens))
+            llm_calls += 1
+            raw_output = repaired.content
+            try:
+                artifact = parse_answer_artifact(repaired.content, material_ids)
+            except SchemaError:
+                # 补全输出不合法：保留原答案，但把核验失败的 quote 置空（不编造）
+                dropped = drop_unverified_quotes(artifact_dict, bad)
+                logger.warning(
+                    "answer_repair_invalid_json",
+                    extra={"dropped_quotes": dropped, "materials": len(material_ids)},
+                )
+            else:
+                artifact_dict = artifact.model_dump()
+                still_bad = unverified_quotes(artifact_dict.get("sources") or [], materials)
+                dropped = drop_unverified_quotes(artifact_dict, still_bad)
+                logger.info(
+                    "answer_repaired",
+                    extra={
+                        "bad_before": len(bad),
+                        "bad_after": len(still_bad),
+                        "dropped_quotes": dropped,
+                        "materials": len(material_ids),
+                    },
+                )
+
         return AnswerQuestionResult(
             artifact=artifact_dict,
-            tokens=max(0, int(response.total_tokens)),
-            llm_calls=1,
+            tokens=tokens,
+            llm_calls=llm_calls,
             model=response.model,
-            raw_output=response.content,
+            raw_output=raw_output,
             context=context,
         )
 
