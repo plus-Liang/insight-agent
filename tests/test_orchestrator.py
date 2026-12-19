@@ -62,7 +62,9 @@ def test_artifact_contract_is_summary_notes_sources(store: Store) -> None:
     artifact = result.artifact
 
     assert set(artifact) == {"summary", "notes", "sources"}
-    assert artifact["summary"].startswith("两条材料的共同点")
+    # D-415：勾选材料是硬过滤，回答开头会加"仅基于你勾选的 N 份"前缀
+    assert artifact["summary"].startswith("（以下仅基于你勾选的 1 份材料）")
+    assert "两条材料的共同点" in artifact["summary"]
     assert artifact["notes"] == ["fake A ask scenario"]
     [source] = artifact["sources"]
     assert source["task_id"] == 9
