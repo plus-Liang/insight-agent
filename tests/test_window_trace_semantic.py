@@ -272,3 +272,27 @@ def test_semantic_candidates_are_capped_at_twenty(monkeypatch) -> None:
     assert seen_sizes and max(seen_sizes) <= 20
     trace = json.loads(stub.store.meta[f"{ctx.session_id}:retrieval_trace"])
     assert len(trace["semantic_candidates"]) <= 20
+
+
+def test_gate_sees_all_twenty_candidates(monkeypatch) -> None:
+    """D-411 回归：闸的 prompt 必须包含第 10–20 条候选（原来硬截前 8 条）。"""
+
+    class _Client:
+        def __init__(self) -> None:
+            self.prompts: list[str] = []
+
+        def chat(self, **kwargs):
+            self.prompts.append(kwargs["messages"][0]["content"])
+            from app.a_client import ChatResult
+
+            return ChatResult(content='{"ids": []}', model="fake", usage={"total_tokens": 1})
+
+    stub = _Stub()
+    stub.client = _Client()
+    candidates = [_item(str(2000 + index), f"候选材料{index}") for index in range(20)]
+
+    # 走真实实现（_Stub 覆盖了 _select_relevant 用于编排测试）
+    StepExecutionMixin._select_relevant(stub, _ctx("随便问点什么"), candidates)
+
+    prompt = stub.client.prompts[0]
+    assert "[2010]" in prompt and "[2019]" in prompt

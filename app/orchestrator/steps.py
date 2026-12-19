@@ -65,6 +65,8 @@ _ANAPHORA_RECENT_MATERIALS = 3
 _WINDOW_PATTERN = re.compile(r"(这段|这一段|这里|这句|这一句|刚才那段|刚才那句|这段录音|这分钟|前面那段|后面那段)")
 _WINDOW_WORD = re.compile(r"(这段|这一段|这里|这句|这一句|刚才那段|刚才那句|这段录音|这分钟|前面那段|后面那段|讲了什么|说了什么|什么意思|是什么|讲了啥|说了啥)")
 _WINDOW_RADIUS = 3
+#: D-411：相关性闸一次最多看多少条候选（语义兜底给 20 条，闸要能看到全部）
+GATE_MAX_CANDIDATES = 20
 
 
 def _looks_like_window_question(question: str) -> bool:
@@ -620,7 +622,8 @@ class StepExecutionMixin:
         if client is None or not candidates:
             return None
         lines = []
-        for item in candidates[:8]:
+        # D-411：语义兜底最多给 20 条；这里原来硬截前 8 条，导致"8→20"实际没生效
+        for item in candidates[:GATE_MAX_CANDIDATES]:
             title = str(item.get("title") or "")[:40]
             summary = str(item.get("summary") or "")[:120]
             lines.append(f"[{item.get('task_id')}] {title}｜{summary}")
