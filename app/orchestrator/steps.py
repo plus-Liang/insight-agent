@@ -74,6 +74,22 @@ def _looks_like_window_question(question: str) -> bool:
     return bool(_WINDOW_PATTERN.search(question or ""))
 
 
+#: D-413：泛化问法——"该怎么办/是什么原因"这类问题没有具体对象，闸按"主题相关"判定。
+_GENERAL_PATTERN = re.compile(
+    r"(该怎么办|怎么办|怎么处理|如何处理|如何解决|怎么解决|是什么原因|要注意什么|"
+    r"有哪些|该怎么|怎么才能|是什么问题)"
+)
+_GENERAL_GATE_HINT = (
+    "补充判定：用户问题本身很泛（没有点明具体对象），此时按「主题相关」判断——"
+    "只要材料讨论的对象/领域和问题所指的一致，就保留（不必直接给出答案）。\n"
+)
+
+
+def _looks_general_question(question: str) -> bool:
+    """问题是否是"泛化问法"（决定闸要不要放宽到主题相关）。"""
+    return bool(_GENERAL_PATTERN.search(question or ""))
+
+
 _EMBEDDER: Any = None  # None=未初始化；False=不可用；否则为 LocalEmbedder
 
 
@@ -642,11 +658,16 @@ class StepExecutionMixin:
             title = str(item.get("title") or "")[:40]
             summary = str(item.get("summary") or "")[:120]
             lines.append(f"[{item.get('task_id')}] {title}｜{summary}")
-        prompt = (
-            "判断下面哪些候选材料真的和用户问题相关。保留标准：材料讲的就是问题所指的对象/主题"
-            "（即使没直接给出答案也算相关）；只是字面相似、讲别的事情的一律不要。\n"
-            f"用户问题：{ctx.question}\n\n候选材料：\n" + "\n".join(lines) +
-            "\n\n只输出 JSON：{\"ids\": [相关材料 id] }；没有相关材料就输出 {\"ids\": []}。"
+        prompt = "".join(
+            [
+                "判断下面哪些候选材料真的和用户问题相关。保留标准：材料讲的就是问题所指的对象/主题"
+                "（即使没直接给出答案也算相关）；只是字面相似、讲别的事情的一律不要。\n",
+                # D-413：泛化问法（"该怎么办/是什么原因"）按主题相关判定，否则永远被判"不具体"
+                _GENERAL_GATE_HINT if _looks_general_question(ctx.question) else "",
+                f"用户问题：{ctx.question}\n\n候选材料：\n",
+                "\n".join(lines),
+                "\n\n只输出 JSON：{\"ids\": [相关材料 id] }；没有相关材料就输出 {\"ids\": []}。",
+            ]
         )
         allowed = {str(item.get("task_id")) for item in candidates}
         last_error = "unknown"
