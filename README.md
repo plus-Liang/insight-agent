@@ -190,7 +190,7 @@ python -m py_compile app/*.py app/tools/*.py
 python -m app.mcp --list
 ```
 
-测试不依赖 Docker：health/version、配置缺 token 的明确错误、日志 JSON 与 token 脱敏、httpx 客户端 base_url/token 头、compose/Dockerfile 静态断言、编排状态机/幂等/SQLite 三表/CLI 正反例/`agent.cli` 别名、工具单测（fake A / httpx MockTransport）、问材料产物契约（summary/notes/sources）、工具超时 → 会话 failed、MCP `--list` 1 个只读工具、`tools/call` 只读与无 DB 残留。sessions 三端点的鉴权/校验/幂等/轮询/隔离、重试与 `attempt` 迁移、并发 429、runner 崩溃兜底、预检错误码保真、检索（BM25/时间窗/指代/材料编号/语义兜底/引用核验），共 **350 条**。
+测试不依赖 Docker：health/version、配置缺 token 的明确错误、日志 JSON 与 token 脱敏、httpx 客户端 base_url/token 头、compose/Dockerfile 静态断言、编排状态机/幂等/SQLite 三表/CLI 正反例/`agent.cli` 别名、工具单测（fake A / httpx MockTransport）、问材料产物契约（summary/notes/sources）、工具超时 → 会话 failed、MCP `--list` 1 个只读工具、`tools/call` 只读与无 DB 残留。sessions 三端点的鉴权/校验/幂等/轮询/隔离、重试与 `attempt` 迁移、并发 429、runner 崩溃兜底、预检错误码保真、检索（BM25/时间窗/指代/材料编号/语义兜底/引用核验），共 **338 条**。
 
 ## 构建镜像
 
