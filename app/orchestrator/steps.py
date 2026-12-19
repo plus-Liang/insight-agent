@@ -371,7 +371,9 @@ class StepExecutionMixin:
                             "anaphora_resolved",
                             extra={"session_id": ctx.session_id, "materials": len(ids)},
                         )
-        # D-382：用户选的材料只作"提示"——先在这几条里检索，无命中再全库
+        # D-382 遗留：这段"先勾选、无命中再全库"的提示逻辑只在未选材料的检索路径里，
+        # 而 D-415 确认：一旦用户勾选材料，计划直接走 load_materials（硬过滤），不经过本步骤，
+        # 所以选材场景下这里是死代码；保留是为了兼容 hint 入参，不要据此认为它是软过滤。
         if not ids and ctx.hint_material_ids:
             hint_set = {str(value) for value in ctx.hint_material_ids}
             hint_items = [item for item in items if str(item.get("task_id")) in hint_set]
