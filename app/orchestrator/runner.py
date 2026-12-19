@@ -230,14 +230,6 @@ class Orchestrator(StepExecutionMixin):
             if material_ids:  # 多选：1..5 条材料；为空 = D-381 自动检索会话
                 task_id = material_ids[0]
         conversation_id = self.store.get_meta(session["id"], "conversation_id")
-        hint_ids: list[str] = []
-        if goal == GOAL_ASK:
-            raw_hints = self.store.get_meta(session["id"], "hint_material_ids") or ""
-            if raw_hints:
-                try:
-                    hint_ids = [str(value) for value in json.loads(raw_hints)]
-                except ValueError:
-                    hint_ids = []
         history = (
             self._load_history(conversation_id, str(session["user_id"]), session["id"])
             if conversation_id
@@ -252,7 +244,6 @@ class Orchestrator(StepExecutionMixin):
             material_ids=material_ids,
             question=question,
             history=history,
-            hint_material_ids=hint_ids,
         )
 
     # ---------------- execution ----------------
@@ -268,7 +259,6 @@ class Orchestrator(StepExecutionMixin):
         material_ids: Sequence[str] | None = None,
         question: str = "",
         history: list[dict[str, Any]] | None = None,
-        hint_material_ids: Sequence[str] | None = None,
     ) -> RunResult:
         self.store.mark_running(session_id)
         ctx = RunContext(session_id=session_id, user_id=user_id, task_id=task_id, goal=goal)
@@ -277,7 +267,6 @@ class Orchestrator(StepExecutionMixin):
         ctx.selected_by_user = bool(ctx.material_ids)
         ctx.question = question
         ctx.history = list(history or [])
-        ctx.hint_material_ids = [str(value) for value in (hint_material_ids or [])]
         start = self._now()
         executed = 0
         try:

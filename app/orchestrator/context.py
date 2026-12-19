@@ -1,4 +1,4 @@
-"""上下文白名单：只允许「summary / keypoints / todos + 命中片段 ≤3 段」。
+"""上下文白名单：只允许「summary / keypoints + 命中片段」。
 
 A 的 internal result 端点本身不返回 transcript，但 B 仍按**字段白名单**主动裁剪：
 即使上游以后多回一个正文字段，这里也只读白名单键。问材料（ask）只构造
@@ -24,11 +24,8 @@ MAX_SNIPPETS_TOTAL = 15
 SNIPPET_CHARS = 500
 MAX_SPEAKER_CHARS = 32
 MAX_KEYPOINTS = 10
-MAX_TODOS = 20
 SUMMARY_CHARS = 2000
 FIELD_CHARS = 500
-
-_TODO_KEYS = ("action", "who", "when", "done", "status", "source_turn", "source_task_id")
 
 
 def _dict(value: Any) -> dict[str, Any]:
@@ -62,19 +59,6 @@ def _keypoints(value: Any) -> list[dict[str, Any]]:
             )
         elif isinstance(item, str) and item.strip():
             result.append({"title": item.strip()[:200], "detail": None})
-    return result
-
-
-def _todos(value: Any) -> list[dict[str, Any]]:
-    if not isinstance(value, list):
-        return []
-    result: list[dict[str, Any]] = []
-    for item in value[:MAX_TODOS]:
-        if not isinstance(item, dict):
-            continue
-        picked = {key: _clip(item.get(key)) for key in _TODO_KEYS if key in item}
-        if picked:
-            result.append(picked)
     return result
 
 

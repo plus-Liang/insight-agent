@@ -17,8 +17,7 @@ app/
   schema.py     产物 schema：summary / notes / sources 白名单
   api/          P6-Agent 页 HTTP 层：sessions 三端点、服务间鉴权、{code,message} 错误体
   tools/        工具：material / answer / usage（MCP 复用同一层）
-  retrieval/    P6-C1 BM25 内存索引 + A materials 客户端（不索引 transcript）
-  knowledge/    P3b 知识库问答：BM25 + 本地向量混合候选 → LLM rerank → 只依据 top5 作答
+  retrieval/    BM25 内存索引 + A materials 客户端（不索引 transcript）+ 本地句向量混合排序（问答兜底）
   mcp_server.py 最小 stdio MCP：1 个只读工具，无写工具
   mcp.py        python -m app.mcp 入口薄壳
   cli.py        编排 CLI（app.cli；agent.cli 为薄别名）
@@ -100,7 +99,7 @@ python -m app.cli run --goal ask --question "这两份材料的共同点是什�
 - **响应白名单**：`session_id/status/goal/task_id/attempt/reused/artifact/source_task_ids/stats/
   error_code/created_at/started_at/finished_at`；`artifact` 只含 `summary/notes/sources`，
   每条 `sources[].task_id` 必须落在本次选中的材料里；不含 `reason`/`debug`/`transcript`/费用/模型名。
-- **只读**：本接口与执行链**不调用** A 的 candidates/todos，也不写回 A 的任何数据。
+- **只读**：本接口与执行链只调用 A 的只读接口，不写回 A 的任何数据。
 
 ```powershell
 # 受理（PowerShell 5.1 会把内联 JSON 的引号吃掉，这里用文件传 body）
@@ -122,10 +121,10 @@ curl.exe -s http://127.0.0.1:8090/api/v1/sessions/<session_id> `
 | 工具 | 作用 | 边界 |
 |---|---|---|
 | `get_material(task_id, user_id)` | A internal tasks + result | 白名单重建 task/result，**无 transcript/raw_text** |
-| `answer_question(materials, question)` | 走 A 内部 LLM 代理按材料作答 | 只喂 summary/keypoints/todos/≤3 段片段；产物 `summary/notes/sources`，来源只认选中材料 |
+| `answer_question(materials, question)` | 走 A 内部 LLM 代理按材料作答 | 只喂 summary/keypoints/原文片段（单材料 8 段、多材料各 3 段、总封顶 15）；产物 `summary/notes/sources`，来源只认选中材料 |
 | `report_usage(...)` | 从 step/run_meta 汇总 token | 只读，不写 A、不写库 |
 
-上下文口径：每条材料只带摘要/要点/待办/≤3 段片段（每段 ≤500 字），**绝不带全文**。
+上下文口径：每条材料只带摘要/要点/原文片段（每段 ≤500 字），**绝不带全文**；带时间短语时先按材料时间过滤，勾选材料时按硬过滤执行并在回答开头注明"仅基于你勾选的 N 份"。
 不选材料时按问题在最近 500 份材料上做纯 Python BM25 检索（候选最多 8 条，模型相关性闸最多取 3 条），
 无命中时明确回「没有找到相关材料」，不用"最近几份"兜底。不建向量库/云检索，不索引 transcript。
 
@@ -146,32 +145,11 @@ python -m app.mcp
 
 只暴露 `get_material`（`readOnlyHint: true`），**没有写工具**；不监听端口、不写 SQLite、不写回 A 的任何数据。
 
-## 知识库问答（P3b / P3b3）
+## 检索兜底（原知识库模块已删除）
 
-```powershell
-# B 内网接口（只给 A 调，不暴露浏览器）：POST /api/v1/knowledge/ask
-# 公开入口是 A 的 POST /api/v1/agent/knowledge/ask
-```
-
-链路：A 的最近 50 条 DONE 材料 → BM25 打分 + 本地 embedding cosine 各 0.5（BM25 先归一化到 0..1）
-混合取 top 20 候选 →（候选 >5 时）LLM rerank top 5 → 只把这 5 条的 summary/keypoints/todos/snippets
-交给模型作答 → `sources` 只含 `task_id/quote`，**不读 transcript、不返回全文**。
-
-- **本地 embedding（P3b3）**：`bge-small-zh-v1.5`（ONNX；`last_hidden_state` 的 CLS + L2 归一化，
-  `max_length=512`，批量推理），`onnxruntime` + `tokenizers` 在本机 CPU 上跑，不联网、不调 A、
-  **不建向量库**、不持久化。
-- **模型不在仓库/镜像里**：宿主需准备 `D:\new\models\bge-small-zh-v1.5\{model.onnx,tokenizer.json}`
-  （约 95MB）；compose 用 `${LOCAL_EMBED_MODEL_DIR:-../models}:/models:ro` 只读挂载。目录缺失、
-  加载失败或推理异常 → **自动回退纯 BM25**（`stats.embedding_used=false`），不阻塞启动、不报错。
-- 进程内 LRU 缓存文本向量（≤512 条）：同一批候选材料第二次提问只需编码问题本身
-  （本机实测 51 条文本冷启动 0.66s，候选全命中 0.003s）。
-- 零 BM25 命中的候选要 `cosine ≥ 0.45` 才允许进入候选池：明显无关的问题仍直接回
-  「知识库里没有找到直接依据」并**不调模型**，保住既有成本约定。0.45 取自本机实测
-  （3 问题 × 12 材料：相关 0.482–0.622、无关 ≤0.430；更高会挡掉「发货慢→交付延迟」这种
-  0.482 的合法命中）。它只是**成本闸门**，不是相关性分类器：判错最多多一次 LLM 调用，
-  答案仍只依据材料、`sources` 仍只认入选材料。
-- `stats` 增 `embedding_used`（向量是否参与本次排序）与 `embedding_cached`（本次命中向量缓存的
-  文本条数）；同用户同问题仍走答案级幂等缓存（命中时不重复检索、不再跑向量推理）。
+提问时 BM25 零命中或候选被相关性闸全否，会用本地句向量（bge-small，ONNX）做一次语义召回兜底：
+候选 20 条 + BM25 前 8 合并后交给同一个闸；模型缺失/异常自动跳过，不影响原有「没找到」逻辑。
+实测依据见 rtifacts/quality/（12 题标注集与基线）。
 
 ## 默认不启动
 
@@ -212,7 +190,7 @@ python -m py_compile app/*.py app/tools/*.py
 python -m app.mcp --list
 ```
 
-测试不依赖 Docker：health/version、配置缺 token 的明确错误、日志 JSON 与 token 脱敏、httpx 客户端 base_url/token 头、compose/Dockerfile 静态断言、编排状态机/幂等/SQLite 三表/CLI 正反例/`agent.cli` 别名、工具单测（fake A / httpx MockTransport）、问材料产物契约（summary/notes/sources）、工具超时 → 会话 failed、MCP `--list` 1 个只读工具、`tools/call` 只读与无 DB 残留。sessions 三端点的鉴权/校验/幂等/轮询/隔离、重试与 `attempt` 迁移、并发 429、runner 崩溃兜底、预检错误码保真，以及"请求链不写回 candidates/todos"的静态守卫、P3b 知识库（BM25/rerank/缓存/错误码）与 P3b3 本地 embedding（融合排序、模型缺失回退、向量 LRU 缓存、真实模型语义，共 345 条）。
+测试不依赖 Docker：health/version、配置缺 token 的明确错误、日志 JSON 与 token 脱敏、httpx 客户端 base_url/token 头、compose/Dockerfile 静态断言、编排状态机/幂等/SQLite 三表/CLI 正反例/`agent.cli` 别名、工具单测（fake A / httpx MockTransport）、问材料产物契约（summary/notes/sources）、工具超时 → 会话 failed、MCP `--list` 1 个只读工具、`tools/call` 只读与无 DB 残留。sessions 三端点的鉴权/校验/幂等/轮询/隔离、重试与 `attempt` 迁移、并发 429、runner 崩溃兜底、预检错误码保真、检索（BM25/时间窗/指代/材料编号/语义兜底/引用核验），共 **350 条**。
 
 ## 构建镜像
 

@@ -1,0 +1,292 @@
+[
+  {
+    "question": "方案什么时候发到群里，谁负责附件？",
+    "bm25": {
+      "mode": "bm25",
+      "sources": [
+        949,
+        951,
+        944
+      ],
+      "stats": {
+        "materials": 50,
+        "matched": 5,
+        "cited": 3,
+        "llm_calls": 1,
+        "rerank_calls": 0,
+        "rerank_applied": false,
+        "total_tokens": 2664,
+        "cached": false
+      },
+      "answer_head": "根据会议记录：方案要在明天下午三点前发到群里，负责人是张三；附件由李四负责整理。需要说明的是，早期记录（task_id 944、945）只提到“张三提出方案发送要求”，并注明方案发送责任人未明确、需确",
+      "elapsed_s": 3.69
+    },
+    "rerank": {
+      "mode": "rerank",
+      "sources": [
+        949,
+        951
+      ],
+      "stats": {
+        "materials": 50,
+        "matched": 5,
+        "cited": 2,
+        "llm_calls": 2,
+        "rerank_calls": 1,
+        "rerank_applied": true,
+        "total_tokens": 6187,
+        "cached": false
+      },
+      "answer_head": "方案需在明天下午三点前发到群里，负责人是张三；附件由李四负责整理，但现有材料未给出附件整理的截止时间。",
+      "elapsed_s": 6.81
+    },
+    "sources_same": false
+  },
+  {
+    "question": "视频笔记应该怎么做才有效？",
+    "bm25": {
+      "mode": "bm25",
+      "sources": [
+        925
+      ],
+      "stats": {
+        "materials": 50,
+        "matched": 5,
+        "cited": 1,
+        "llm_calls": 1,
+        "rerank_calls": 0,
+        "rerank_applied": false,
+        "total_tokens": 3927,
+        "cached": false
+      },
+      "answer_head": "知识库中只有一份材料直接讲了做笔记的方法（来自一段视频的转写）：第一步是先想清楚问题，明确要解决什么问题，记录才有方向，避免为了记而记；第二步是把内容主动压缩成三句话，逼自己抓住内容主干，而不是把所有",
+      "elapsed_s": 3.73
+    },
+    "rerank": {
+      "mode": "rerank",
+      "sources": [
+        925
+      ],
+      "stats": {
+        "materials": 50,
+        "matched": 5,
+        "cited": 1,
+        "llm_calls": 2,
+        "rerank_calls": 1,
+        "rerank_applied": true,
+        "total_tokens": 5438,
+        "cached": false
+      },
+      "answer_head": "根据知识库中的视频笔记材料（task 925），有效的视频笔记做法是：做笔记前先想清楚问题，明确自己要解决什么，这样记录才有方向，避免为了记而记；然后把内容压缩成三句话，主动概括、提炼关键信息，抓住内",
+      "elapsed_s": 4.83
+    },
+    "sources_same": true
+  },
+  {
+    "question": "图书管理系统架构演进的推进顺序是什么？",
+    "bm25": {
+      "mode": "bm25",
+      "sources": [
+        948,
+        888
+      ],
+      "stats": {
+        "materials": 50,
+        "matched": 5,
+        "cited": 2,
+        "llm_calls": 1,
+        "rerank_calls": 0,
+        "rerank_applied": false,
+        "total_tokens": 4194,
+        "cached": false
+      },
+      "answer_head": "根据知识库中的《架构演进路径》，图书管理系统架构演进按三个阶段依次推进：第一步先固化接口契约，第二步按业务边界拆服务，第三步用流水线保证每次发布都可回滚；其中第二步是关键执行原则，因为要先约定接口，再",
+      "elapsed_s": 4.34
+    },
+    "rerank": {
+      "mode": "rerank",
+      "sources": [
+        948,
+        888
+      ],
+      "stats": {
+        "materials": 50,
+        "matched": 5,
+        "cited": 2,
+        "llm_calls": 2,
+        "rerank_calls": 1,
+        "rerank_applied": true,
+        "total_tokens": 6202,
+        "cached": false
+      },
+      "answer_head": "知识库中《架构演进路径》给出的推进顺序是：先固化接口契约，再按业务边界拆服务，最后用流水线保证每次发布可回滚；整体上从单体版本控制演进到微服务拆分，再进入容器编排与可观测性建设，强调按阶段推进而非一步",
+      "elapsed_s": 9.79
+    },
+    "sources_same": true
+  },
+  {
+    "question": "支付重试为什么要改成指数退避？",
+    "bm25": {
+      "mode": "bm25",
+      "sources": [
+        927,
+        928
+      ],
+      "stats": {
+        "materials": 50,
+        "matched": 5,
+        "cited": 2,
+        "llm_calls": 1,
+        "rerank_calls": 0,
+        "rerank_applied": false,
+        "total_tokens": 4211,
+        "cached": false
+      },
+      "answer_head": "根据会议纪要，支付重试需要改成指数退避，原因是：第三方回调偶尔超时，而当前的固定间隔重试在高峰期积压到了两万条，因此需要优化重试策略以缓解堆积。具体方案是改为指数退避，设置十五秒、一分钟、五分钟三档，",
+      "elapsed_s": 2.6
+    },
+    "rerank": {
+      "mode": "rerank",
+      "sources": [
+        927,
+        928
+      ],
+      "stats": {
+        "materials": 50,
+        "matched": 5,
+        "cited": 2,
+        "llm_calls": 1,
+        "rerank_calls": 0,
+        "rerank_applied": false,
+        "total_tokens": 4261,
+        "cached": false
+      },
+      "answer_head": "根据知识库里的会议纪要，支付重试改成指数退避，是为了解决固定间隔重试造成的消息积压问题：第三方回调偶尔会超时，而当前固定间隔重试在高峰期积压到两万条，因此需要用指数退避来缓解堆积。会上提出的指数退避方",
+      "elapsed_s": 2.84
+    },
+    "sources_same": true
+  },
+  {
+    "question": "专题页改版后停留时长增长了多少，工单谁跟进？",
+    "bm25": {
+      "mode": "bm25",
+      "sources": [
+        929
+      ],
+      "stats": {
+        "materials": 50,
+        "matched": 5,
+        "cited": 1,
+        "llm_calls": 1,
+        "rerank_calls": 0,
+        "rerank_applied": false,
+        "total_tokens": 3079,
+        "cached": false
+      },
+      "answer_head": "专题页改版上线后停留时长增长18%；尾款结算工单由李四负责跟进，并需在周二询问进度。",
+      "elapsed_s": 3.04
+    },
+    "rerank": {
+      "mode": "rerank",
+      "sources": [
+        929
+      ],
+      "stats": {
+        "materials": 50,
+        "matched": 5,
+        "cited": 1,
+        "llm_calls": 2,
+        "rerank_calls": 1,
+        "rerank_applied": true,
+        "total_tokens": 5778,
+        "cached": false
+      },
+      "answer_head": "专题页改版上线后，停留时长增长了18%。尾款结算工单尚未关闭，由李四负责跟进，研发称本周内修复，李四需在周二询问进度。",
+      "elapsed_s": 7.37
+    },
+    "sources_same": true
+  },
+  {
+    "question": "周会确定了哪些任务和时间点？",
+    "bm25": {
+      "mode": "bm25",
+      "sources": [
+        951,
+        949,
+        946
+      ],
+      "stats": {
+        "materials": 50,
+        "matched": 5,
+        "cited": 3,
+        "llm_calls": 1,
+        "rerank_calls": 0,
+        "rerank_applied": false,
+        "total_tokens": 2832,
+        "cached": false
+      },
+      "answer_head": "知识库中与“周会”直接相关的是两场会议。方案类周会明确了四项任务：张三需在明天下午三点前把方案发到群里，这是最早的交付节点；李四负责整理附件，但未确定截止时间，也未说明附件与方案的依赖关系；王五需在周",
+      "elapsed_s": 4.6
+    },
+    "rerank": {
+      "mode": "rerank",
+      "sources": [
+        951,
+        946
+      ],
+      "stats": {
+        "materials": 50,
+        "matched": 5,
+        "cited": 2,
+        "llm_calls": 2,
+        "rerank_calls": 1,
+        "rerank_applied": true,
+        "total_tokens": 8789,
+        "cached": false
+      },
+      "answer_head": "材料里涉及两个周会。方案发布周会确定四项任务：张三明天下午三点前把方案发到群里；李四整理附件，但未给出截止时间；王五周五前提交直播预告文案；渠道拆分按周三周四推进，但未点名具体负责人。V6卡片改版的产",
+      "elapsed_s": 19.35
+    },
+    "sources_same": false
+  },
+  {
+    "question": "线上面试有哪些优势和准备方法？",
+    "bm25": {
+      "mode": "bm25",
+      "sources": [
+        920
+      ],
+      "stats": {
+        "materials": 50,
+        "matched": 5,
+        "cited": 1,
+        "llm_calls": 1,
+        "rerank_calls": 0,
+        "rerank_applied": false,
+        "total_tokens": 3678,
+        "cached": false
+      },
+      "answer_head": "根据知识库中的材料（link.mp4），线上面试的优势主要有三点：一是环境压力小，不挑地点，可以在卧室、宿舍等熟悉的地方进行，着装只需上半身正式、下半身可随意，更利于放松和展示；二是摄像头外有准备空间",
+      "elapsed_s": 3.62
+    },
+    "rerank": {
+      "mode": "rerank",
+      "sources": [
+        920
+      ],
+      "stats": {
+        "materials": 50,
+        "matched": 5,
+        "cited": 1,
+        "llm_calls": 2,
+        "rerank_calls": 1,
+        "rerank_applied": true,
+        "total_tokens": 5169,
+        "cached": false
+      },
+      "answer_head": "根据知识库中的材料（link.mp4），线上面试的优势主要有三点：一是环境压力小，不挑地点，在卧室、宿舍等熟悉场所即可进行，着装只需上半身正式，更利于放松和展示；二是摄像头外有准备空间，面试官只能看到",
+      "elapsed_s": 4.6
+    },
+    "sources_same": true
+  }
+]

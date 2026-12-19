@@ -1,8 +1,7 @@
-"""FastAPI 入口：``/health``、``/version``、sessions 编排接口与 P3b 知识库问答。
+"""FastAPI 入口：``/health``、``/version``、sessions 编排接口。
 
-sessions / knowledge 接口（``app/api/sessions.py`` / ``app/api/knowledge.py``）只接受服务间
-``X-Agent-Token`` + ``X-User-Id``，不开放 CORS/docs/OpenAPI，也不对浏览器直连暴露——
-浏览器统一走 A 的代理。
+sessions 接口（``app/api/sessions.py``）只接受服务间 ``X-Agent-Token`` + ``X-User-Id``，
+不开放 CORS/docs/OpenAPI，也不对浏览器直连暴露——浏览器统一走 A 的代理。
 """
 
 from __future__ import annotations
@@ -14,10 +13,8 @@ from typing import AsyncIterator
 from fastapi import FastAPI
 
 from app import __version__
-from app.api.knowledge import router as knowledge_router
 from app.api.sessions import build_default_service, install_error_handlers, router as sessions_router
 from app.config import get_settings
-from app.knowledge.service import build_default_knowledge_service
 from app.log import configure_logging, get_logger
 
 
@@ -45,8 +42,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
     # P6-Agent 页：会话受理 + 后台执行（单线程、全局并发 1）；构造不触网。
     app.state.session_service = build_default_service()
-    # P3b 知识库：只读检索 + 同步作答；每次提问现建 A 客户端，不持有连接。
-    app.state.knowledge_service = build_default_knowledge_service()
     try:
         yield
     finally:
@@ -66,7 +61,6 @@ app = FastAPI(
 
 install_error_handlers(app)
 app.include_router(sessions_router)
-app.include_router(knowledge_router)
 
 
 @app.get("/health")

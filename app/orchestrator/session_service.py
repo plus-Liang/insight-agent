@@ -181,10 +181,6 @@ class SessionService:
                 latest = self.store.latest_by_key(str(user_id), key, GOAL_ASK)
                 return build_payload(self.store, latest or session, reused=True), 202
             self.store.set_meta(session_id, "question", text)
-            if hints:
-                self.store.set_meta(
-                    session_id, "hint_material_ids", json.dumps([str(v) for v in hints])
-                )
             if conversation_id:
                 self.store.set_meta(session_id, "conversation_id", str(conversation_id))
             payload = build_payload(self.store, session, reused=False)

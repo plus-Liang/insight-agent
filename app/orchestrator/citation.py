@@ -33,11 +33,6 @@ class UnverifiedQuote:
     def __repr__(self) -> str:  # pragma: no cover - 调试用
         return f"UnverifiedQuote(index={self.index}, task_id={self.task_id!r}, quote={self.quote!r})"
 
-    def as_dict(self) -> dict[str, Any]:
-        return {"index": self.index, "task_id": self.task_id, "turn": self.turn,
-                "quote": self.quote}
-
-
 def normalize(text: Any) -> str:
     """去空白/标点并小写；用于引用比对。"""
     return _STRIP.sub("", str(text or "")).lower()

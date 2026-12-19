@@ -35,7 +35,7 @@ Rules:
   "材料 951 与材料 952") and give both commonalities and differences.
 - Sources: every "task_id" MUST be one of context.materials[].task_id; "turn" MUST be one
   of that material's snippets[].index, or null when the claim comes from its summary /
-  keypoints / todos rather than a specific snippet. Never invent a task id or a turn.
+  keypoints rather than a specific snippet. Never invent a task id or a turn.
 - Cite the material evidence each claim relies on: compare answers normally cite every
   material that contributes to the comparison.
 - "notes" is for short caveats only (ambiguity, missing evidence); it is not part of the

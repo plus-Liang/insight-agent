@@ -1,7 +1,7 @@
 """纯 Python BM25 材料索引（P6-C1 检索层）。
 
 边界：
-- 只索引 A materials 接口允许的四个正文字段（summary/keypoints/snippets/todos），
+- 只索引 A materials 接口允许的三个正文字段（summary/keypoints/snippets），
   **不索引 transcript**（即使调用方多传也会被忽略）；``task_id`` 只作元数据；
 - 同 ``task_id`` 重复材料按“后者覆盖前者”去重，``size`` 为去重后的文档数；
 - 空索引、空 query（含纯标点）、``limit <= 0`` 一律返回 ``[]``；
@@ -69,10 +69,6 @@ def _document_text(item: Mapping[str, Any]) -> str:
         parts.append(_text(keypoint.get("detail")))
     for snippet in _dicts(item.get("snippets")):
         parts.append(_text(snippet.get("text")))
-    for todo in _dicts(item.get("todos")):
-        parts.append(_text(todo.get("action")))
-        parts.append(_text(todo.get("owner")))
-        parts.append(_text(todo.get("deadline")))
     return " ".join(part for part in parts if part)
 
 

@@ -16,7 +16,7 @@ from datetime import datetime
 from typing import Any, Callable
 
 from app.a_client import AClientError
-from app.knowledge.hybrid import hybrid_rank
+from app.retrieval.hybrid import hybrid_rank
 from app.orchestrator.errors import (
     PASSTHROUGH_CODES,
     SCHEMA_INVALID,
@@ -118,7 +118,7 @@ def _get_embedder() -> Any:
     global _EMBEDDER
     if _EMBEDDER is None:
         try:
-            from app.knowledge.local_embed import LocalEmbedder
+            from app.retrieval.local_embed import LocalEmbedder
 
             candidate = LocalEmbedder()
             _EMBEDDER = candidate if candidate.available else False
@@ -274,14 +274,13 @@ class StepExecutionMixin:
         intent = self._classify_intent(ctx)
         if intent == "chat":
             ctx.artifact = {
-                "summary": "我是会议纪要助手，只负责从你的材料里找答案。闲聊我就不展开了——"
-                           "你可以直接问材料里的内容，比如“上次复盘会的结论是什么”。",
+                "summary": "我呀，只负责从你的材料里找答案～ 想查哪份材料、哪件事，直接说就行。",
                 "notes": [], "sources": [],
             }
             return StepOutcome()
         if intent == "unclear":
             ctx.artifact = {
-                "summary": "你这句话我不太确定是要查材料还是闲聊。可以说具体点：想问哪份材料的什么内容？",
+                "summary": "这句我还没太明白：你是想查材料里的什么吗？说具体点我就能找～",
                 "notes": [], "sources": [],
             }
             return StepOutcome()
@@ -302,7 +301,6 @@ class StepExecutionMixin:
         trace: dict[str, Any] = {
             "question": (ctx.question or "")[:200],
             "intent": intent,
-            "hints": list(ctx.hint_material_ids),
             "time_window": window_label,
             "materials_total": len(items),
             "bm25_top": [],
@@ -348,9 +346,8 @@ class StepExecutionMixin:
                 extra={"session_id": ctx.session_id, "materials": len(ids)},
             )
         # D-390：纯指代提问（"上次那个会""刚才那份"）没有可检索的实词，BM25 只会撞到无关
-        # 材料。用户没手动选材料时，先把「最近几次对话用过的材料」交给同一个相关性闸去指认；
-        # 闸能挑出来就用，挑不出来仍走下面的 hint→全库原路径（不改变"无命中不兜底"）。
-        if not ids and not ctx.hint_material_ids and _looks_anaphoric(ctx.question):
+        # 材料。先把「最近几次对话用过的材料」交给同一个相关性闸去指认；闸挑不出来再走全库检索。
+        if not ids and _looks_anaphoric(ctx.question):
             recent = self._recent_material_ids(ctx, limit=_ANAPHORA_RECENT_MATERIALS)
             candidates = [by_id[task] for task in recent if task in by_id]
             if candidates:
@@ -371,16 +368,6 @@ class StepExecutionMixin:
                             "anaphora_resolved",
                             extra={"session_id": ctx.session_id, "materials": len(ids)},
                         )
-        # D-382 遗留：这段"先勾选、无命中再全库"的提示逻辑只在未选材料的检索路径里，
-        # 而 D-415 确认：一旦用户勾选材料，计划直接走 load_materials（硬过滤），不经过本步骤，
-        # 所以选材场景下这里是死代码；保留是为了兼容 hint 入参，不要据此认为它是软过滤。
-        if not ids and ctx.hint_material_ids:
-            hint_set = {str(value) for value in ctx.hint_material_ids}
-            hint_items = [item for item in items if str(item.get("task_id")) in hint_set]
-            if hint_items:
-                hint_index = MaterialIndex()
-                hint_index.build(hint_items)
-                ids = matched_ids(hint_index.search(ctx.question, limit=8))
         if not ids:
             ids = matched_ids(index.search(ctx.question, limit=8))
         if not ids:
@@ -614,7 +601,7 @@ class StepExecutionMixin:
             return "unclear"
         if _CHAT_ONLY.fullmatch(text):
             return "chat"
-        if ctx.hint_material_ids or any(word in text for word in _TASK_KEYWORDS):
+        if any(word in text for word in _TASK_KEYWORDS):
             return "task"
         if len(text) >= _LONG_QUESTION:
             return "task"
@@ -630,7 +617,7 @@ class StepExecutionMixin:
             '只输出 JSON：{"intent":"task|chat|unclear"}。'
         )
         try:
-            anchor = ctx.hint_material_ids[0] if ctx.hint_material_ids else ctx.task_id
+            anchor = ctx.task_id
             if not str(anchor).isdigit():
                 anchor = 0
             reply = client.chat(
@@ -774,9 +761,6 @@ class StepExecutionMixin:
             if isinstance(keypoint, dict):
                 parts.append(str(keypoint.get("title") or ""))
                 parts.append(str(keypoint.get("detail") or ""))
-        for todo in item.get("todos") or []:
-            if isinstance(todo, dict):
-                parts.append(str(todo.get("action") or ""))
         text = "".join(parts)
         return any(gram in text for gram in question_grams)
 

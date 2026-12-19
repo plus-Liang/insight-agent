@@ -37,7 +37,7 @@ def test_get_material_combines_task_and_result_and_sends_headers() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
         if request.url.path.endswith("/result"):
-            return httpx.Response(200, json={"task_id": 9, "summary": "s", "todos": []})
+            return httpx.Response(200, json={"task_id": 9, "summary": "s", "snippets": []})
         return httpx.Response(200, json={"task_id": 9, "status": "DONE", "scene": "meeting"})
 
     client = _client(handler)

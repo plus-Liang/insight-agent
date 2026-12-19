@@ -113,7 +113,6 @@ def test_anaphoric_question_resolves_to_recent_material_via_gate() -> None:
     # 指代句里没有可检索实词，只能靠"最近用过的材料" + 闸指认
     assert ctx.material_ids == ["927"]
     assert any(name == "anaphora_resolved" for name, _ in stub.log.events)
-    assert ctx.hint_material_ids == []  # 不污染审计字段
 
 
 def test_latest_anaphora_takes_newest_material_without_model_call() -> None:
@@ -159,7 +158,6 @@ def test_anaphoric_question_without_recent_materials_still_says_not_found() -> N
     ctx = _ctx("上次那个会说了什么")
     stub._step_retrieve_materials(ctx)
 
-    assert ctx.hint_material_ids == []
     assert ctx.material_ids == []
     assert "没有找到" in ctx.artifact["summary"]
 
@@ -174,7 +172,6 @@ def test_non_anaphoric_question_does_not_inject_candidates() -> None:
     ctx = _ctx("联调现在什么进度")
     stub._step_retrieve_materials(ctx)
 
-    assert ctx.hint_material_ids == []
 
 
 def test_store_failure_does_not_break_retrieval() -> None:
@@ -183,7 +180,6 @@ def test_store_failure_does_not_break_retrieval() -> None:
     ctx = _ctx("上次那个会说了什么")
     stub._step_retrieve_materials(ctx)
 
-    assert ctx.hint_material_ids == []
 
 
 def test_resolved_materials_are_remembered_for_next_turn() -> None:

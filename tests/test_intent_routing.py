@@ -59,14 +59,13 @@ class _ExplodingMaterialsClient:
         raise AssertionError("闲聊不应触发全库检索")
 
 
-def _ctx(question: str, *, hints: list[str] | None = None) -> RunContext:
+def _ctx(question: str) -> RunContext:
     return RunContext(
         session_id="s-1",
         user_id="7",
         task_id="0",
         goal="ask",
         question=question,
-        hint_material_ids=list(hints or []),
     )
 
 
@@ -96,14 +95,6 @@ def test_material_keywords_are_task_without_llm_call(text: str) -> None:
     stub = _Stub(client)
 
     assert stub._classify_intent(_ctx(text)) == "task"
-    assert client.calls == []
-
-
-def test_hint_materials_force_task_without_llm_call() -> None:
-    client = _FakeClient('{"intent":"chat"}')
-    stub = _Stub(client)
-
-    assert stub._classify_intent(_ctx("那个怎么样了", hints=["927"])) == "task"
     assert client.calls == []
 
 
@@ -198,5 +189,5 @@ def test_unclear_short_circuits_retrieval_and_asks_back() -> None:
     stub._step_retrieve_materials(ctx)
 
     assert ctx.artifact is not None
-    assert "不太确定" in ctx.artifact["summary"]
+    assert "没太明白" in ctx.artifact["summary"]  # D-416 豆包风文案
     assert ctx.artifact["sources"] == []

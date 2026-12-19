@@ -26,8 +26,6 @@ services:
       # P3b3 本地 embedding 模型目录；宿主需先准备 bge-small-zh-v1.5（95MB，不进仓库/镜像）。
       # 目录缺失时知识库自动回退纯 BM25（不阻塞启动、不报错）。
       LOCAL_EMBED_MODEL_PATH: /models/bge-small-zh-v1.5
-      # P3b4：有本地向量时跳过额外 LLM rerank，降低首个问题延迟（默认 0=保留 rerank）
-      KNOWLEDGE_SKIP_RERANK_WITH_EMBEDDING: ${KNOWLEDGE_SKIP_RERANK_WITH_EMBEDDING:-0}
     volumes:
       - agentdata:/app/data
       # 只读挂宿主模型目录（默认 ../models）；模型文件永不进镜像/仓库

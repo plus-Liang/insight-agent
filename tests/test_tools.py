@@ -32,8 +32,7 @@ def test_get_material_tool_whitelists_fields_and_never_returns_transcript() -> N
                     "scene": "meeting",
                     "summary": "s",
                     "keypoints": [{"title": "t", "detail": "d", "transcript": "LEAK"}],
-                    "todos": [{"action": "a", "done": False}],
-                    "snippets": ["s1", "s2", "s3", "s4"],
+                                "snippets": ["s1", "s2", "s3", "s4"],
                     "transcript": "LEAK transcript",
                     "raw_text": "LEAK raw",
                 },
@@ -81,38 +80,6 @@ def test_get_material_tool_propagates_timeout_code() -> None:
     assert excinfo.value.code == "TIMEOUT"
 
 
-def test_get_material_tool_maps_a_owner_deadline_todos_to_who_when() -> None:
-    """A 的 internal todos 是 {action, owner, deadline, done}；B 输出 who/when。"""
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith("/result"):
-            return httpx.Response(
-                200,
-                json={
-                    "task_id": 927,
-                    "scene": "meeting",
-                    "todos": [
-                        {"action": "补发上周纪要", "owner": "李四", "deadline": "周一", "done": False},
-                        {"action": "确认预算", "owner": None, "deadline": None, "done": True},
-                    ],
-                },
-            )
-        return httpx.Response(200, json={"task_id": 927, "scene": "meeting"})
-
-    client = _client(handler)
-    try:
-        material = GetMaterialTool(client).run("927", "2")
-    finally:
-        client.close()
-
-    assert material["result"]["todos"] == [
-        {"action": "补发上周纪要", "who": "李四", "when": "周一", "done": False},
-        {"action": "确认预算", "who": None, "when": None, "done": True},
-    ]
-    assert "owner" not in json.dumps(material, ensure_ascii=False)
-    assert "deadline" not in json.dumps(material, ensure_ascii=False)
-
-
 # ---------------------------------------------------------------- answer_question
 
 
@@ -120,11 +87,11 @@ def _materials() -> list[dict]:
     return [
         {
             "task": {"task_id": "951", "user_id": "2", "status": "DONE"},
-            "result": {"summary": "预算周五前出初稿", "todos": [], "snippets": []},
+            "result": {"summary": "预算周五前出初稿", "snippets": []},
         },
         {
             "task": {"task_id": "952", "user_id": "2", "status": "DONE"},
-            "result": {"summary": "客户反馈待整理", "todos": [], "snippets": []},
+            "result": {"summary": "客户反馈待整理", "snippets": []},
         },
     ]
 

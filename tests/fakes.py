@@ -28,11 +28,6 @@ _TASKS: dict[str, dict[str, Any]] = {
             "scene": "meeting",
             "summary": "第一次周会：确认纪要补发与预算两件事。",
             "keypoints": [{"title": "纪要", "detail": "李四补发"}],
-            "todos": [
-                {"action": "补发上周纪要", "owner": "李四", "deadline": "周一", "done": False},
-                {"action": "确认预算", "owner": None, "deadline": None, "done": False},
-                {"action": "已完成的历史事项", "owner": "王五", "deadline": None, "done": True},
-            ],
             "snippets": ["片段一", "片段二"],
             "transcript": TRANSCRIPT,
             "raw_text": TRANSCRIPT,
@@ -53,9 +48,6 @@ _TASKS: dict[str, dict[str, Any]] = {
             "scene": "meeting",
             "summary": "第二次周会：准备周报。",
             "keypoints": [{"title": "周报", "detail": "周五前"}],
-            "todos": [
-                {"action": "准备周报", "owner": "张三", "deadline": "周五", "done": False},
-            ],
             "snippets": ["片段三"],
             "transcript": TRANSCRIPT,
             "raw_text": TRANSCRIPT,

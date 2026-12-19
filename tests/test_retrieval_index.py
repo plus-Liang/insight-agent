@@ -73,7 +73,7 @@ def test_english_terms_are_case_insensitive() -> None:
     assert index.search("nonexistent") == []
 
 
-def test_keypoints_snippets_and_todos_are_searchable() -> None:
+def test_keypoints_and_snippets_are_searchable() -> None:
     index = MaterialIndex().build(
         [
             _item(
@@ -81,14 +81,12 @@ def test_keypoints_snippets_and_todos_are_searchable() -> None:
                 summary="",
                 keypoints=[{"title": "预算", "detail": "增加两成"}],
                 snippets=[{"text": "客户提到延迟", "start": 0, "end": 6}],
-                todos=[{"action": "发送周报", "owner": "张三", "deadline": "周五", "done": False}],
             )
         ]
     )
 
     assert [hit.task_id for hit in index.search("增加两成")] == [9]
     assert [hit.task_id for hit in index.search("延迟")] == [9]
-    assert [hit.task_id for hit in index.search("张三")] == [9]
 
 
 # ---------------- filters / limits ----------------

@@ -2,8 +2,7 @@
 
 接口契约（A 侧并行实现）::
 
-    GET {A_BASE_URL}/api/v1/internal/agent/materials?scene=<scene>&limit=<n>
-    GET {A_BASE_URL}/api/v1/internal/agent/materials/recent?limit=<n>&q=<keyword>   # P3b 知识库
+GET {A_BASE_URL}/api/v1/internal/agent/materials/recent?limit=<n>&q=<keyword>&offset=<n>
     Headers: X-Agent-Token, X-User-Id
 
 边界：
@@ -105,24 +104,6 @@ def _todos(value: Any) -> list[dict[str, Any]]:
     ]
 
 
-def _normalize(item: Any) -> dict[str, Any] | None:
-    """白名单裁剪一条材料；无合法 task_id 时返回 None。"""
-    if not isinstance(item, Mapping):
-        return None
-    task_id = _task_id(item.get("task_id"))
-    if task_id is None:
-        return None
-    return {
-        "task_id": task_id,
-        "scene": _text(item.get("scene")),
-        "summary": _text(item.get("summary")),
-        "keypoints": _keypoints(item.get("keypoints")),
-        "snippets": _snippets(item.get("snippets")),
-        "todos": _todos(item.get("todos")),
-        "updated_at": _text(item.get("updated_at")),
-    }
-
-
 def _recent_snippets(value: Any) -> list[dict[str, str]]:
     """recent 端点的片段只保留 ``text``（知识库回答只需要可读证据，不消费时间/说话人）。"""
     if not isinstance(value, (list, tuple)):
@@ -196,61 +177,6 @@ class MaterialsClient:
         self.close()
 
     # ---------------- endpoints ----------------
-
-    def get_materials(
-        self,
-        scene: str,
-        *,
-        user_id: str | int,
-        limit: int = 10,
-    ) -> list[dict[str, Any]]:
-        """拉取指定 scene 的材料（已裁剪、已去 transcript）；不写库。"""
-        scene_text = _text(scene)
-        if not scene_text:
-            raise AClientError("scene is required to fetch materials")
-        if user_id is None or not str(user_id).strip():
-            raise AClientError("user_id is required to fetch materials")
-        try:
-            safe_limit = int(limit)
-        except (TypeError, ValueError):
-            raise AClientError("limit must be an integer") from None
-        safe_limit = max(1, min(MAX_LIMIT, safe_limit))
-
-        headers = {
-            "X-Agent-Token": self._token,
-            "X-User-Id": str(user_id).strip(),
-            "Accept": "application/json",
-        }
-        try:
-            response = self._client.request(
-                "GET",
-                MATERIALS_PATH,
-                headers=headers,
-                params={"scene": scene_text, "limit": safe_limit},
-            )
-        except httpx.TimeoutException:
-            raise ATimeoutError("A materials API timed out") from None
-        except httpx.HTTPError:
-            raise AClientError("A materials API is unreachable") from None
-
-        status = response.status_code
-        if status in (401, 403):
-            raise AAuthError(f"A materials API rejected the service credentials (status={status})")
-        if status == 429:
-            raise AClientError("A materials API quota exceeded (status=429)")
-        if status >= 400:
-            raise AClientError(f"A materials API returned an error (status={status})")
-        try:
-            payload = response.json()
-        except ValueError:
-            raise ABadResponseError("A materials API returned a non-JSON body") from None
-        if not isinstance(payload, Mapping):
-            raise ABadResponseError("A materials API payload must be a JSON object")
-        items = payload.get("items")
-        if not isinstance(items, list):
-            raise ABadResponseError("A materials API payload must contain an items array")
-        normalized = (_normalize(item) for item in items)
-        return [item for item in normalized if item is not None]
 
     def get_recent(
         self,

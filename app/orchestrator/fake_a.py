@@ -20,11 +20,6 @@ FULL_TRANSCRIPT = (
     "09:20 王五提出风险：供应商合同还没签。09:30 会议结束。"
 )
 
-_TODOS = [
-    {"action": "提交预算初稿", "who": "张三", "when": "周五", "done": False},
-    {"action": "整理客户反馈清单", "who": None, "when": None, "done": False},
-]
-
 
 def _answer_for(materials: list[dict[str, Any]]) -> dict[str, Any]:
     sources: list[dict[str, Any]] = []
@@ -85,8 +80,7 @@ class FakeAClient:
                     {"title": "预算", "detail": "周五前出初稿"},
                     {"title": "客户反馈", "detail": "整理清单"},
                 ],
-                "todos": list(_TODOS),
-                "snippets": ["片段一：预算", "片段二：客户", "片段三：风险", "片段四：不该进入上下文"],
+                        "snippets": ["片段一：预算", "片段二：客户", "片段三：风险", "片段四：不该进入上下文"],
                 # 下面是故意注入的“全文”，用来验证 B 的白名单裁剪
                 "transcript": FULL_TRANSCRIPT,
                 "raw_text": FULL_TRANSCRIPT,
@@ -107,8 +101,7 @@ class FakeAClient:
                 "scene": "meeting",
                 "summary": "周会确认了预算与客户反馈两件事。",
                 "keypoints": [{"title": "预算", "detail": "周五前出初稿"}],
-                "todos": list(_TODOS),
-                "snippets": [{"text": "片段一：预算"}],
+                        "snippets": [{"text": "片段一：预算"}],
             }
         ][:limit]
 
