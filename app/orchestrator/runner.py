@@ -110,6 +110,7 @@ class Orchestrator(StepExecutionMixin):
         self.store.init()
         existing = self.store.find_by_key(user_id, key, GOAL_ASK, attempt=attempt)
         if existing is not None:
+            self._touch_reused(existing)
             return load_result(self.store, existing, reused=True)
 
         session_id = uuid.uuid4().hex
@@ -118,6 +119,7 @@ class Orchestrator(StepExecutionMixin):
         )
         if not created:
             # 并发同键：另一个进程先插入，直接复用（不再调 A）
+            self._touch_reused(session)
             return load_result(self.store, session, reused=True)
         self.store.set_meta(session_id, "question", text)
         if ids:
@@ -133,6 +135,16 @@ class Orchestrator(StepExecutionMixin):
             question=text,
             history=history,
         )
+
+    def _touch_reused(self, session: dict[str, Any]) -> None:
+        """D-414：复用会话时刷新 last_used_at，让"上次那个会"取到最近真正用过的材料。"""
+        touch = getattr(self.store, "touch_last_used", None)
+        if touch is None:
+            return
+        try:
+            touch(str(session.get("id") or ""))
+        except Exception:  # pragma: no cover - 软提示，失败不影响回答
+            pass
 
     def _register_conversation(
         self, session_id: str, user_id: str, conversation_id: str | None
@@ -204,6 +216,7 @@ class Orchestrator(StepExecutionMixin):
         if session is None:
             raise ValueError(f"unknown session: {session_id}")
         if session["status"] in TERMINAL_STATUSES:
+            self._touch_reused(session)
             return load_result(self.store, session, reused=True)
         goal = str(session["goal"])
         task_id = str(session["task_id"])

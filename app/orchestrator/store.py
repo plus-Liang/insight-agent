@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS session (
     error_code  TEXT,
     started_at  TEXT,
     finished_at TEXT,
+    last_used_at TEXT,
     created_at  TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS step (
@@ -91,6 +92,9 @@ class Store:
             if "attempt" not in columns:
                 # P6-Agent 页：老库（P5 三键唯一）无损升级，存量行 attempt=1
                 conn.execute("ALTER TABLE session ADD COLUMN attempt INTEGER NOT NULL DEFAULT 1")
+            if "last_used_at" not in columns:
+                # D-414：复用的会话不刷新 finished_at，需要独立的"最近使用"时间戳
+                conn.execute("ALTER TABLE session ADD COLUMN last_used_at TEXT")
             conn.execute("DROP INDEX IF EXISTS session_idempotency")
             conn.execute(
                 f"CREATE UNIQUE INDEX IF NOT EXISTS {IDEMPOTENCY_INDEX} "
@@ -163,7 +167,8 @@ class Store:
         with self._connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM session WHERE user_id = ? AND status IN ('succeeded', 'failed') "
-                "ORDER BY COALESCE(finished_at, created_at) DESC, created_at DESC, id DESC LIMIT ?",
+                "ORDER BY COALESCE(last_used_at, finished_at, created_at) DESC, "
+                "created_at DESC, id DESC LIMIT ?",
                 (user_id, limit),
             ).fetchall()
         return [dict(row) for row in rows]
@@ -214,12 +219,20 @@ class Store:
             raise ValueError(f"invalid terminal status: {status}")
         with self._connect() as conn:
             cursor = conn.execute(
-                "UPDATE session SET status = ?, error_code = ?, finished_at = ? "
+                "UPDATE session SET status = ?, error_code = ?, finished_at = ?, last_used_at = ? "
                 "WHERE id = ? AND status IN ('queued', 'running')",
-                (status, error_code, utc_now_iso(), session_id),
+                (status, error_code, utc_now_iso(), utc_now_iso(), session_id),
             )
             if cursor.rowcount != 1:
                 raise RuntimeError(f"illegal transition: session {session_id} is already terminal")
+
+    def touch_last_used(self, session_id: str) -> None:
+        """D-414：复用的会话刷新"最近使用"时间（不改 finished_at，不改变历史语义）。"""
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE session SET last_used_at = ? WHERE id = ?",
+                (utc_now_iso(), session_id),
+            )
 
     # ---------------- step ----------------
 

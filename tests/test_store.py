@@ -37,6 +37,7 @@ def test_init_creates_exactly_three_tables_with_whitelisted_columns(tmp_path) ->
             "error_code",
             "started_at",
             "finished_at",
+            "last_used_at",  # D-414：复用会话的"最近使用"时间
             "created_at",
         ],
         "step": ["session_id", "step_no", "tool", "status", "latency_ms", "tokens", "error_code"],

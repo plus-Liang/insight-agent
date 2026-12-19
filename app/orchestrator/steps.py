@@ -90,6 +90,26 @@ def _looks_general_question(question: str) -> bool:
     return bool(_GENERAL_PATTERN.search(question or ""))
 
 
+#: D-414：问题里直呼材料编号（"927 和 928" / "930 里有没有提到预算"），直接当指定材料。
+_EXPLICIT_ID_PATTERNS = (
+    re.compile(r"材料\s*#?\s*(\d{2,6})"),
+    re.compile(r"(\d{3,6})\s*(?:和|与|跟|、|及)\s*(\d{3,6})"),
+    re.compile(r"(\d{3,6})\s*(?:里|中)"),
+)
+
+
+def _explicit_material_ids(question: str, by_id: dict[str, dict[str, Any]]) -> list[str]:
+    """从问题里认出用户点名的材料 id（只认该用户真实存在的材料，最多 5 个）。"""
+    found: list[str] = []
+    text = question or ""
+    for pattern in _EXPLICIT_ID_PATTERNS:
+        for match in pattern.finditer(text):
+            for value in match.groups():
+                if value and value in by_id and value not in found:
+                    found.append(value)
+    return found[:5]
+
+
 _EMBEDDER: Any = None  # None=未初始化；False=不可用；否则为 LocalEmbedder
 
 
@@ -317,10 +337,20 @@ class StepExecutionMixin:
             return []
 
         ids: list[str] = []
+        # D-414：问题里直呼材料编号（"927 和 928" / "930 里有没有提到预算"）→ 直接指定材料，
+        # 不再让 BM25/闸去猜（否则对比题只给一份、否定题会走成"没找到"）。
+        explicit_ids = _explicit_material_ids(ctx.question, by_id)
+        if explicit_ids:
+            ids = explicit_ids
+            trace["explicit_ids"] = explicit_ids
+            self.log.info(
+                "explicit_materials",
+                extra={"session_id": ctx.session_id, "materials": len(ids)},
+            )
         # D-390：纯指代提问（"上次那个会""刚才那份"）没有可检索的实词，BM25 只会撞到无关
         # 材料。用户没手动选材料时，先把「最近几次对话用过的材料」交给同一个相关性闸去指认；
         # 闸能挑出来就用，挑不出来仍走下面的 hint→全库原路径（不改变"无命中不兜底"）。
-        if not ctx.hint_material_ids and _looks_anaphoric(ctx.question):
+        if not ids and not ctx.hint_material_ids and _looks_anaphoric(ctx.question):
             recent = self._recent_material_ids(ctx, limit=_ANAPHORA_RECENT_MATERIALS)
             candidates = [by_id[task] for task in recent if task in by_id]
             if candidates:
@@ -342,7 +372,7 @@ class StepExecutionMixin:
                             extra={"session_id": ctx.session_id, "materials": len(ids)},
                         )
         # D-382：用户选的材料只作"提示"——先在这几条里检索，无命中再全库
-        if ctx.hint_material_ids:
+        if not ids and ctx.hint_material_ids:
             hint_set = {str(value) for value in ctx.hint_material_ids}
             hint_items = [item for item in items if str(item.get("task_id")) in hint_set]
             if hint_items:
