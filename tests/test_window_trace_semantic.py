@@ -70,15 +70,18 @@ class _MaterialTool:
 
 
 class _Stub(StepExecutionMixin):
-    def __init__(self, materials=None, tool=None, selected=None) -> None:
+    def __init__(self, materials=None, tool=None, selected=None, gate_queue=None) -> None:
         self.materials_client = _Materials(materials or [])
         self.get_material_tool = tool
         self.store = _Store()
         self.log = _Log()
         self.extract_actions_tool = None
         self._selected = selected
+        self._gate_queue = list(gate_queue or [])
 
     def _select_relevant(self, ctx, candidates):  # type: ignore[override]
+        if self._gate_queue:
+            return self._gate_queue.pop(0)
         if self._selected is not None:
             return self._selected
         return [str(candidates[0].get("task_id"))]
@@ -214,3 +217,58 @@ def test_semantic_fallback_skipped_when_embedder_unavailable(monkeypatch) -> Non
     assert ctx.material_ids == []
     trace = json.loads(stub.store.meta[f"{ctx.session_id}:retrieval_trace"])
     assert trace["semantic_fallback"] is False
+
+
+def test_semantic_fallback_runs_after_gate_rejects_bm25_candidates(monkeypatch) -> None:
+    """D-411：BM25 有候选但被闸全否，也要跑语义兜底（不再只在零命中时跑）。"""
+    class _Embedder:
+        def embed(self, texts):
+            vectors = []
+            for text in texts:
+                if "整理" in text or "目标" in text:
+                    vectors.append([1.0, 0.0])
+                else:
+                    vectors.append([0.0, 1.0])
+            return vectors
+
+    monkeypatch.setattr(steps_module, "_get_embedder", lambda: _Embedder())
+    items = [
+        _item("901", "会议纪要，客户记录"),   # BM25 会命中（与问题共享"会议/记录"）
+        _item("900", "目标材料"),              # BM25 不中，靠语义召回
+    ]
+    stub = _Stub(materials=items, gate_queue=[[], ["900"]])
+
+    ctx = _ctx("会议记录怎么整理")
+    stub._step_retrieve_materials(ctx)
+
+    assert ctx.material_ids == ["900"]
+    trace = json.loads(stub.store.meta[f"{ctx.session_id}:retrieval_trace"])
+    assert trace["semantic_fallback"] is True
+    assert trace["semantic_trigger"] == "gate_rejected"
+    assert "900" in trace["semantic_candidates"]
+
+
+def test_semantic_candidates_are_capped_at_twenty(monkeypatch) -> None:
+    class _ManyEmbedder:
+        def embed(self, texts):
+            return [[1.0, 0.0] if ("薛定谔" in text or "量子" in text) else [0.0, 1.0]
+                    for text in texts]
+
+    monkeypatch.setattr(steps_module, "_get_embedder", lambda: _ManyEmbedder())
+    items = [_item(str(1000 + index), f"量子记录{index}") for index in range(30)]
+    stub = _Stub(materials=items)
+    seen_sizes: list[int] = []
+
+    def gate(ctx, candidates):
+        seen_sizes.append(len(candidates))
+        return [str(candidates[0].get("task_id"))]
+
+    stub._select_relevant = gate  # type: ignore[assignment]
+
+    ctx = _ctx("薛定谔的猫到底死没死")
+    stub._step_retrieve_materials(ctx)
+
+    assert ctx.material_ids
+    assert seen_sizes and max(seen_sizes) <= 20
+    trace = json.loads(stub.store.meta[f"{ctx.session_id}:retrieval_trace"])
+    assert len(trace["semantic_candidates"]) <= 20

@@ -334,8 +334,15 @@ class StepExecutionMixin:
         if not ids:
             ids = matched_ids(index.search(ctx.question, limit=8))
         if not ids:
-            # D-408：BM25 一个都没命中时，用本地向量做一次语义兜底（只在这时跑，成本可控）
-            ids = self._semantic_fallback(ctx, index, items, trace)
+            # D-408/D-411：BM25 零命中、或 BM25 候选被闸全否时，用本地向量再召回一次；
+            # 语义候选从 8 提到 20，并与 BM25 前 8 合并后一起交给闸（B 方案）。
+            bm25_candidates = [
+                by_id[str(hit.task_id)] for hit in index.search(ctx.question, limit=8)
+                if str(hit.task_id) in by_id
+            ]
+            ids = self._semantic_fallback(
+                ctx, index, items, trace, extra_candidates=bm25_candidates
+            )
         if not ids:
             trace["final_ids"] = []
             self._record_trace(ctx, trace)
@@ -380,11 +387,14 @@ class StepExecutionMixin:
         index: MaterialIndex,
         items: list[dict[str, Any]],
         trace: dict[str, Any],
+        *,
+        extra_candidates: list[dict[str, Any]] | None = None,
     ) -> list[str]:
-        """D-408：BM25 零命中时，用本地向量（BM25+cosine 混合）再召回一次。
+        """D-408/D-411：BM25 没给出结果时，用本地向量再召回一次（B 方案）。
 
-        只在"什么都没搜到"时触发：代价是可接受的一次性本地推理（结果有 LRU 缓存），
-        避免"换个说法就找不到"。模型不可用/异常一律当作不可用，不影响原逻辑。
+        触发条件：BM25 零命中，**或** BM25 候选被相关性闸全否（原来只在零命中时跑）。
+        候选：语义前 20 ∪ 传入的 BM25 前 8（去重、保序、总上限 20），一起交给闸；
+        代价是一次本地推理（有 LRU 缓存）；模型不可用/异常一律跳过，不影响原逻辑。
         """
         embedder = _get_embedder()
         if embedder is None or not items:
@@ -398,11 +408,23 @@ class StepExecutionMixin:
                 extra={"session_id": ctx.session_id, "error": type(exc).__name__},
             )
             return []
-        candidates = list(result.candidates or [])[:8]
+        candidates: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for item in list(result.candidates or [])[:20] + list(extra_candidates or []):
+            if not isinstance(item, dict):
+                continue
+            key = str(item.get("task_id"))
+            if key in seen:
+                continue
+            seen.add(key)
+            candidates.append(item)
+            if len(candidates) >= 20:
+                break
         if not candidates:
             return []
         picked = self._select_relevant(ctx, candidates)
         trace["semantic_fallback"] = True
+        trace["semantic_trigger"] = "gate_rejected" if extra_candidates else "zero_hit"
         trace["semantic_candidates"] = [str(item.get("task_id")) for item in candidates]
         if not picked:
             return []
