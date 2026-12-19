@@ -204,8 +204,15 @@ def hybrid_rank(
     items: Sequence[Any],
     hits: Sequence[SearchHit],
     embedder: Embedder | None = None,
+    bm25_weight: float = BM25_WEIGHT,
+    vector_weight: float = VECTOR_WEIGHT,
+    max_candidates: int = MAX_CANDIDATES,
 ) -> HybridResult:
-    """BM25 + 向量融合排序；``embedder`` 为空或不可用时原样返回 BM25 top 20。"""
+    """BM25 + 向量融合排序；``embedder`` 为空或不可用时原样返回 BM25 top 20。
+
+    D-412：权重可调——当 BM25 候选已被相关性闸全否时，调用方传
+    ``bm25_weight=0, vector_weight=1`` 走纯语义排序（此时 BM25 分数已无信息量）。
+    """
     pool = _candidate_pool(items)
     by_id = {int(item["task_id"]): item for item in pool}
     fallback = _bm25_candidates(hits, by_id)
@@ -239,17 +246,20 @@ def hybrid_rank(
     raw_bm25 = [bm25_scores.get(int(item["task_id"]), 0.0) for item in pool]
     normalized = _min_max(raw_bm25)
 
+    total_weight = bm25_weight + vector_weight
+    if total_weight <= 0:
+        raise ValueError("bm25_weight + vector_weight must be > 0")
     scored: list[tuple[float, int]] = []
     for index, item in enumerate(pool):
         similarity = _cosine(query_vector, document_vectors[index] or [])
         # 零 BM25 命中：只放行语义足够接近的候选，保住「无关问题不调模型」
-        if raw_bm25[index] <= 0.0 and similarity < MIN_SEMANTIC_SIMILARITY:
+        if (raw_bm25[index] <= 0.0 or bm25_weight <= 0) and similarity < MIN_SEMANTIC_SIMILARITY:
             continue
-        blended = BM25_WEIGHT * normalized[index] + VECTOR_WEIGHT * similarity
+        blended = (bm25_weight * normalized[index] + vector_weight * similarity) / total_weight
         scored.append((blended, int(item["task_id"])))
     scored.sort(key=lambda pair: (-pair[0], pair[1]))
 
-    candidates = [by_id[task_id] for _, task_id in scored[:MAX_CANDIDATES]]
+    candidates = [by_id[task_id] for _, task_id in scored[:max_candidates]]
     cached = max(0, _cache_hits(embedder) - before)
     logger.info(
         "knowledge_hybrid_done",

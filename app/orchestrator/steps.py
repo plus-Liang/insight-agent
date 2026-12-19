@@ -403,7 +403,20 @@ class StepExecutionMixin:
             return []
         try:
             hits = index.search(ctx.question, limit=max(1, len(items)))
-            result = hybrid_rank(question=ctx.question, items=items, hits=hits, embedder=embedder)
+            # D-412：闸已否掉 BM25 候选时，BM25 分数没有信息量 → 纯语义排序；
+            # 零命中触发时保持原来的混合权重。
+            weights = (
+                {"bm25_weight": 0.0, "vector_weight": 1.0}
+                if extra_candidates
+                else {}
+            )
+            result = hybrid_rank(
+                question=ctx.question,
+                items=items,
+                hits=hits,
+                embedder=embedder,
+                **weights,
+            )
         except Exception as exc:  # pragma: no cover - 防御：检索不能因为向量而挂
             self.log.warning(
                 "semantic_fallback_failed",
