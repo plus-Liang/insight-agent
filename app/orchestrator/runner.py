@@ -273,6 +273,8 @@ class Orchestrator(StepExecutionMixin):
         self.store.mark_running(session_id)
         ctx = RunContext(session_id=session_id, user_id=user_id, task_id=task_id, goal=goal)
         ctx.material_ids = [str(value) for value in (material_ids or [])]
+        # D-415：勾选材料 = 硬过滤（只读这几份）；回答里要注明边界
+        ctx.selected_by_user = bool(ctx.material_ids)
         ctx.question = question
         ctx.history = list(history or [])
         ctx.hint_material_ids = [str(value) for value in (hint_material_ids or [])]

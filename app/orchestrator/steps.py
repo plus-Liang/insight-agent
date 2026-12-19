@@ -879,8 +879,26 @@ class StepExecutionMixin:
         ctx.total_tokens += result.tokens
         self.store.set_meta(ctx.session_id, "llm_calls", str(ctx.llm_calls))
         self.store.set_meta(ctx.session_id, "total_tokens", str(ctx.total_tokens))
-        ctx.artifact = result.artifact
+        ctx.artifact = self._with_selection_notice(ctx, result.artifact)
         return StepOutcome(tokens=result.tokens)
+
+    @staticmethod
+    def _with_selection_notice(ctx: RunContext, artifact: dict[str, Any]) -> dict[str, Any]:
+        """D-415：勾选材料是硬过滤，回答开头注明"仅基于你勾选的 N 份"。
+
+        用确定性前缀而不是靠模型自觉（模型经常漏）；只改 summary，来源不动。
+        """
+        if not ctx.selected_by_user:
+            return artifact
+        summary = str((artifact or {}).get("summary") or "").strip()
+        if not summary:
+            return artifact
+        notice = f"（以下仅基于你勾选的 {len(ctx.material_ids)} 份材料）"
+        if summary.startswith(notice):
+            return artifact
+        updated = dict(artifact)
+        updated["summary"] = f"{notice}{summary}"
+        return updated
 
     def _step_report_usage(self, ctx: RunContext) -> StepOutcome:
         report = self.report_usage_tool.run(

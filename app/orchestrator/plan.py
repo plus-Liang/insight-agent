@@ -46,6 +46,8 @@ class RunContext:
     #: D-406 邻近窗口：问题指向"这段/这里"时，只取命中片段前后各 N 段连续原文。
     window_task_id: str | None = None
     window_span: tuple[int, int] | None = None
+    #: D-415：用户勾选了材料（这时是硬过滤，回答要注明"仅基于勾选的 N 份"）。
+    selected_by_user: bool = False
 
 
 @dataclass(frozen=True)
