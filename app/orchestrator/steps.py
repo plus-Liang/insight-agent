@@ -441,6 +441,8 @@ class StepExecutionMixin:
         trace["semantic_fallback"] = True
         trace["semantic_trigger"] = "gate_rejected" if extra_candidates else "zero_hit"
         trace["semantic_candidates"] = [str(item.get("task_id")) for item in candidates]
+        # 兜底这一轮的闸结果单独记（trace["gate"] 是第一轮 BM25 候选的判定，容易看混）
+        trace["semantic_gate"] = picked if picked is not None else "skipped"
         if not picked:
             return []
         self.log.info(
