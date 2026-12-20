@@ -80,6 +80,7 @@ from app.orchestrator.session_contract import (
     parse_material_ids,
 )
 from app.orchestrator.store import ACTIVE_STATUSES, TERMINAL_STATUSES, Store
+from app.orchestrator.steps import is_material_list_question
 from app.retrieval import MaterialsClient
 
 logger = get_logger("sessions")
@@ -169,6 +170,9 @@ class SessionService:
         hints = self._normalize_material_ids(material_ids) if material_ids else []
         self.store.init()
         key = auto_key(text, hints)
+        # D-420：列表型问题（"今天有哪些材料"）每次都重新算，不复用旧会话
+        if is_material_list_question(text):
+            key = key + ":list:" + uuid.uuid4().hex[:8]
         with self._lock:
             existing = self.store.latest_by_key(str(user_id), key, GOAL_ASK)
             if existing is not None:
