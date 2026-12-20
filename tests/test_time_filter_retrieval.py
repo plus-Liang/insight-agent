@@ -11,12 +11,15 @@
 from __future__ import annotations
 
 import pytest
+from datetime import datetime, timedelta, timezone
 
 from app.orchestrator import steps as steps_module
 from app.orchestrator.plan import RunContext
 from app.orchestrator.steps import StepExecutionMixin
 
 NOW_ISO = "2026-12-19T02:00:00Z"  # 2026-12-19 10:00 +08:00
+_RECENT_DATE = (datetime.now(timezone(timedelta(hours=8))) - timedelta(days=1)).strftime("%Y-%m-%d")
+_RECENT_ISO = _RECENT_DATE + "T03:00:00Z"
 
 
 class _Log:
@@ -69,8 +72,8 @@ MATERIALS = [
         "task_id": "901",
         "title": "调度器联调",
         "summary": "联调本周进行",
-        "created_at": "2026-12-17T03:00:00Z",
-        "updated_at": "2026-12-17T03:00:00Z",
+        "created_at": _RECENT_ISO,
+        "updated_at": _RECENT_ISO,
     },
     {
         "task_id": "902",
@@ -128,7 +131,7 @@ def test_empty_window_says_so_and_mentions_latest_material_date() -> None:
     assert ctx.material_ids == []
     summary = ctx.artifact["summary"]
     assert "上个月" in summary and "没有材料" in summary
-    assert "2026-12-17" in summary  # 最近一条材料的日期，方便用户换说法
+    assert _RECENT_DATE in summary  # 最近一条材料的日期，方便用户换说法
 
 
 def test_materials_without_time_are_excluded_from_window() -> None:

@@ -79,6 +79,11 @@ _GENERAL_PATTERN = re.compile(
     r"(该怎么办|怎么办|怎么处理|如何处理|如何解决|怎么解决|是什么原因|要注意什么|"
     r"有哪些|该怎么|怎么才能|是什么问题)"
 )
+#: D-420：用户在问"有哪些材料/录音"（列表型问题），不该走内容检索。
+_MATERIAL_LIST_PATTERN = re.compile(
+    r"^(?:今天|昨天|本周|上周|这个月|上个月|最近)?\s*(?:都|一共|总共)?\s*(?:录了|录过|有)?\s*"
+    r"(?:有哪些|有什么|哪些)\s*(?:材料|录音|笔记)[？?。.!！]?$"
+)
 _GENERAL_GATE_HINT = (
     "补充判定：用户问题本身很泛（没有点明具体对象），此时按「主题相关」判断——"
     "只要材料讨论的对象/领域和问题所指的一致，就保留（不必直接给出答案）。\n"
@@ -310,6 +315,20 @@ class StepExecutionMixin:
             "final_ids": [],
         }
 
+        # D-420：列表型问题（"今天有哪些材料"）直接列材料，不做内容检索/不调模型
+        if _MATERIAL_LIST_PATTERN.match((ctx.question or "").strip()):
+            listed = self._material_list_artifact(items)
+            ctx.artifact = listed["artifact"]
+            ctx.material_ids = listed["ids"]
+            trace["final_ids"] = list(listed["ids"])
+            trace["material_list"] = True
+            self._record_trace(ctx, trace)
+            self.log.info(
+                "material_list_answered",
+                extra={"session_id": ctx.session_id, "materials": len(listed["ids"])},
+            )
+            return StepOutcome()
+
         def matched_ids(hits: list[Any]) -> list[str]:
             trace["bm25_top"] = [
                 {"task_id": str(hit.task_id), "score": round(float(hit.score), 3)}
@@ -400,6 +419,39 @@ class StepExecutionMixin:
             "auto_retrieved", extra={"session_id": ctx.session_id, "materials": len(ids)}
         )
         return StepOutcome()
+
+    def _material_list_artifact(self, items: list[dict[str, Any]]) -> dict[str, Any]:
+        """D-420：列表型问题 → 直接列材料（最多 10 份），不检索、不调模型。"""
+        ordered = sorted(
+            items,
+            key=lambda item: str(item.get("created_at") or item.get("updated_at") or ""),
+            reverse=True,
+        )[:10]
+        lines: list[str] = []
+        ids: list[str] = []
+        for item in ordered:
+            task_id = str(item.get("task_id"))
+            ids.append(task_id)
+            moment = parse_iso_moment(item.get("created_at")) or parse_iso_moment(
+                item.get("updated_at")
+            )
+            when = moment.strftime("%m月%d日 %H:%M") if moment else "时间未知"
+            title = str(item.get("title") or f"材料 #{task_id}")
+            snippet = str(item.get("summary") or "").strip()
+            if len(snippet) > 60:
+                snippet = snippet[:60] + "…"
+            line = f"- {when} 材料 #{task_id}《{title}》"
+            lines.append(line + (f"——{snippet}" if snippet else ""))
+        total = len(items)
+        summary = f"共 {total} 份材料" + (
+            "（按时间倒序，最多列 10 份）：\n" + "\n".join(lines) if lines else "。"
+        )
+        artifact = {
+            "summary": summary,
+            "notes": [],
+            "sources": [{"task_id": task_id, "turn": None, "quote": None} for task_id in ids],
+        }
+        return {"artifact": artifact, "ids": ids}
 
     def _record_trace(self, ctx: RunContext, trace: dict[str, Any]) -> None:
         """D-407：检索轨迹落 run_meta + 日志（只读排查用，不含正文）。"""
