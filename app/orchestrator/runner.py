@@ -43,7 +43,7 @@ from app.orchestrator.session_contract import (
     material_key,
     parse_material_ids,
 )
-from app.orchestrator.steps import StepExecutionMixin
+from app.orchestrator.steps import StepExecutionMixin, is_material_list_question
 from app.orchestrator.store import TERMINAL_STATUSES, Store
 from app.schema import SchemaError, revalidate_answer
 from app.tools import AnswerQuestionTool, GetMaterialTool, ReportUsageTool
@@ -105,6 +105,9 @@ class Orchestrator(StepExecutionMixin):
             raise ValueError("question is required")
         user_id = str(user_id)
         key = material_key([int(value) for value in ids], text) if ids else auto_key(text)
+        # D-420：列表型问题每次都重新算（材料集合随时会变），不复用旧会话
+        if not ids and is_material_list_question(text):
+            key = key + ":list:" + uuid.uuid4().hex[:8]
         task_id = ids[0] if ids else ""
 
         self.store.init()

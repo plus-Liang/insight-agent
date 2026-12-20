@@ -84,6 +84,11 @@ _MATERIAL_LIST_PATTERN = re.compile(
     r"^(?:今天|昨天|本周|上周|这个月|上个月|最近)?\s*(?:都|一共|总共)?\s*(?:录了|录过|有)?\s*"
     r"(?:有哪些|有什么|哪些)\s*(?:材料|录音|笔记)[？?。.!！]?$"
 )
+
+
+def is_material_list_question(question: str) -> bool:
+    """D-420：是否为"有哪些材料/录音"这类列表型问题。"""
+    return bool(_MATERIAL_LIST_PATTERN.match((question or "").strip()))
 _GENERAL_GATE_HINT = (
     "补充判定：用户问题本身很泛（没有点明具体对象），此时按「主题相关」判断——"
     "只要材料讨论的对象/领域和问题所指的一致，就保留（不必直接给出答案）。\n"
@@ -316,7 +321,7 @@ class StepExecutionMixin:
         }
 
         # D-420：列表型问题（"今天有哪些材料"）直接列材料，不做内容检索/不调模型
-        if _MATERIAL_LIST_PATTERN.match((ctx.question or "").strip()):
+        if is_material_list_question(ctx.question):
             listed = self._material_list_artifact(items)
             ctx.artifact = listed["artifact"]
             ctx.material_ids = listed["ids"]
