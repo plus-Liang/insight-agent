@@ -1,0 +1,117 @@
+{
+ "runs": 3,
+ "turns": 20,
+ "run_metrics": [
+  {
+   "run": 1,
+   "kind": "1022",
+   "total": 7,
+   "succeeded": 7,
+   "source_hit_rate": 1.0,
+   "keyword_hit_rate": 1.0,
+   "quote_present_rate": 0.7143,
+   "avg_latency_ms": 3932.5
+  },
+  {
+   "run": 1,
+   "kind": "multi",
+   "conversations": 11,
+   "turns": 13,
+   "succeeded": 13,
+   "source_hit_rate": 1.0,
+   "keyword_hit_rate": 1.0,
+   "refusal_success_rate": 1.0,
+   "quote_present_rate": 0.7692,
+   "avg_latency_ms": 4452.7
+  },
+  {
+   "run": 2,
+   "kind": "1022",
+   "total": 7,
+   "succeeded": 7,
+   "source_hit_rate": 1.0,
+   "keyword_hit_rate": 1.0,
+   "quote_present_rate": 1.0,
+   "avg_latency_ms": 3437.5
+  },
+  {
+   "run": 2,
+   "kind": "multi",
+   "conversations": 11,
+   "turns": 13,
+   "succeeded": 13,
+   "source_hit_rate": 1.0,
+   "keyword_hit_rate": 1.0,
+   "refusal_success_rate": 1.0,
+   "quote_present_rate": 0.9231,
+   "avg_latency_ms": 4103.6
+  },
+  {
+   "run": 3,
+   "kind": "1022",
+   "total": 7,
+   "succeeded": 7,
+   "source_hit_rate": 1.0,
+   "keyword_hit_rate": 1.0,
+   "quote_present_rate": 1.0,
+   "avg_latency_ms": 4204.8
+  },
+  {
+   "run": 3,
+   "kind": "multi",
+   "conversations": 11,
+   "turns": 13,
+   "succeeded": 13,
+   "source_hit_rate": 1.0,
+   "keyword_hit_rate": 1.0,
+   "refusal_success_rate": 1.0,
+   "quote_present_rate": 0.8462,
+   "avg_latency_ms": 4054.2
+  }
+ ],
+ "top5": [
+  {
+   "id": "1022:E003",
+   "turn": 1,
+   "question": "材料 1022 周边选品优先考虑哪些？",
+   "reasons": [
+    "quote 三次不一致"
+   ]
+  },
+  {
+   "id": "1022:E007",
+   "turn": 1,
+   "question": "前期直播渠道是不是要自建品牌直播？",
+   "reasons": [
+    "quote 三次不一致"
+   ]
+  },
+  {
+   "id": "multi:M009",
+   "turn": 1,
+   "question": "老街市集摊位费和押金怎么规定？",
+   "reasons": [
+    "quote 三次不一致"
+   ]
+  },
+  {
+   "id": "multi:M011",
+   "turn": 1,
+   "question": "材料 1022 的发布会日期是哪天？",
+   "reasons": [
+    "quote 三次不一致"
+   ]
+  },
+  {
+   "id": "multi:M006",
+   "turn": 1,
+   "question": "尾款工单本周五前没关闭会怎样？",
+   "reasons": [
+    "自动检索带出额外材料: 929"
+   ]
+  }
+ ],
+ "suspicious_count": 5,
+ "quote_flip_count": 4,
+ "auto_extra_count": 1
+}

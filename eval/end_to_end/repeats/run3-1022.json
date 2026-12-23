@@ -1,0 +1,314 @@
+{
+ "total": 7,
+ "succeeded": 7,
+ "source_hit_rate": 1.0,
+ "keyword_hit_rate": 1.0,
+ "quote_present_rate": 1.0,
+ "avg_latency_ms": 4204.8,
+ "rows": [
+  {
+   "id": "E001",
+   "question": "材料 1022 建议单件成本控制在多少？",
+   "status": "succeeded",
+   "error_code": null,
+   "latency_ms": 3002.2,
+   "summary": "（以下仅基于你勾选的 1 份材料）材料 1022 建议将品牌周边的单件成本控制在 50 元以内。依据讨论中提出的“品牌价值一般控制在50块以内”，并建议联系专业厂家商谈量产；量产成本通常可以更低。需说明的是，具体选品与价格尚未形成最终结论，仍需后续沟通确认。",
+   "source_task_ids": [
+    1022
+   ],
+   "artifact_source_ids": [
+    1022
+   ],
+   "expected_ids": [
+    1022
+   ],
+   "source_hit": true,
+   "keyword_hit": true,
+   "keywords": [
+    "50"
+   ],
+   "quote_present": true,
+   "query_plan": {
+    "intent": "answer",
+    "time_label": null,
+    "scope_mode": "selected",
+    "material_ids": [
+     1022
+    ],
+    "is_correction": false,
+    "source": "rule",
+    "rewritten_query": "材料 1022 建议单件成本控制在多少？",
+    "original_question": "材料 1022 建议单件成本控制在多少？"
+   },
+   "stats": {
+    "llm_calls": 1,
+    "total_tokens": 1426,
+    "steps": 3,
+    "latency_ms": 2000
+   },
+   "note": "选中材料；成本控制"
+  },
+  {
+   "id": "E002",
+   "question": "材料 1022 前期直播渠道建议怎么做？",
+   "status": "succeeded",
+   "error_code": null,
+   "latency_ms": 4486.1,
+   "summary": "（以下仅基于你勾选的 1 份材料）材料 1022 建议前期先借用成熟电商平台的官方旗舰店直播功能，不必一开始就自建品牌直播，后期再逐步建设自有渠道。选品上优先考虑无线耳机等手机周边，并可面向年轻人用盲盒和包装设计提升吸引力；品牌周边单件成本建议控制在 50 元以内。具体品类、产品定位和合作厂家仍需进一步确认。",
+   "source_task_ids": [
+    1022
+   ],
+   "artifact_source_ids": [
+    1022
+   ],
+   "expected_ids": [
+    1022
+   ],
+   "source_hit": true,
+   "keyword_hit": true,
+   "keywords": [
+    "借用",
+    "旗舰店",
+    "自建"
+   ],
+   "quote_present": true,
+   "query_plan": {
+    "intent": "answer",
+    "time_label": null,
+    "scope_mode": "selected",
+    "material_ids": [
+     1022
+    ],
+    "is_correction": false,
+    "source": "rule",
+    "rewritten_query": "材料 1022 前期直播渠道建议怎么做？",
+    "original_question": "材料 1022 前期直播渠道建议怎么做？"
+   },
+   "stats": {
+    "llm_calls": 1,
+    "total_tokens": 1692,
+    "steps": 3,
+    "latency_ms": 4000
+   },
+   "note": "选中材料；直播渠道"
+  },
+  {
+   "id": "E003",
+   "question": "材料 1022 周边选品优先考虑哪些？",
+   "status": "succeeded",
+   "error_code": null,
+   "latency_ms": 6095.9,
+   "summary": "（以下仅基于你勾选的 1 份材料）材料 1022 建议周边选品优先考虑无线耳机、屏幕贴膜、充电膜、手机盒等，其中无线耳机较流行；目标人群可定位年轻人，用盲盒和好看的包装、颜色设计提升吸引力。单件品牌周边成本建议控制在 50 元以内，前期可先借电商官方旗舰店直播，并与专业厂家沟通量产；具体品类、厂家和最终价格仍待后续确认。",
+   "source_task_ids": [
+    1022
+   ],
+   "artifact_source_ids": [
+    1022
+   ],
+   "expected_ids": [
+    1022
+   ],
+   "source_hit": true,
+   "keyword_hit": true,
+   "keywords": [
+    "无线耳机",
+    "屏幕",
+    "充电膜",
+    "手机盒"
+   ],
+   "quote_present": true,
+   "query_plan": {
+    "intent": "answer",
+    "time_label": null,
+    "scope_mode": "selected",
+    "material_ids": [
+     1022
+    ],
+    "is_correction": false,
+    "source": "rule",
+    "rewritten_query": "材料 1022 周边选品优先考虑哪些？",
+    "original_question": "材料 1022 周边选品优先考虑哪些？"
+   },
+   "stats": {
+    "llm_calls": 1,
+    "total_tokens": 1943,
+    "steps": 3,
+    "latency_ms": 6000
+   },
+   "note": "选中材料；周边选品"
+  },
+  {
+   "id": "E004",
+   "question": "材料 1022 目标人群和包装设计有什么建议？",
+   "status": "succeeded",
+   "error_code": null,
+   "latency_ms": 4501.9,
+   "summary": "（以下仅基于你勾选的 1 份材料）材料 1022 的建议是：目标人群定位为年轻人，用盲盒等形式增强吸引力（转写中提到喜欢盲盒类产品、可参考类似 POP MART 的盲盒）。包装方面强调要好看，颜色设计可参考其他手机厂商和美术设计案例；同时建议先小范围试方案，再确定包装与可复用的设计。该次讨论还提到周边单件成本控制在 50 元以内（量产成本通常更低），但具体产品定位、品类、包装方案与合作厂家尚未形成最终结论，仍需后续沟通确认。",
+   "source_task_ids": [
+    1022
+   ],
+   "artifact_source_ids": [
+    1022
+   ],
+   "expected_ids": [
+    1022
+   ],
+   "source_hit": true,
+   "keyword_hit": true,
+   "keywords": [
+    "年轻人",
+    "盲盒",
+    "包装"
+   ],
+   "quote_present": true,
+   "query_plan": {
+    "intent": "answer",
+    "time_label": null,
+    "scope_mode": "selected",
+    "material_ids": [
+     1022
+    ],
+    "is_correction": false,
+    "source": "rule",
+    "rewritten_query": "材料 1022 目标人群和包装设计有什么建议？",
+    "original_question": "材料 1022 目标人群和包装设计有什么建议？"
+   },
+   "stats": {
+    "llm_calls": 1,
+    "total_tokens": 1684,
+    "steps": 3,
+    "latency_ms": 3000
+   },
+   "note": "选中材料；人群与包装"
+  },
+  {
+   "id": "E005",
+   "question": "材料 1022 合作厂家和最终价格定了吗？",
+   "status": "succeeded",
+   "error_code": null,
+   "latency_ms": 3019.0,
+   "summary": "（以下仅基于你勾选的 1 份材料）材料 1022 中，合作厂家和最终价格都还没有确定。该材料提到产品定位、具体品类与合作厂家仍需进一步确认，尚未形成最终选品与价格的结论，仍需后续沟通；目前只给出方向性建议，即品牌周边单件成本控制在50元以内，并联系专业厂家商谈量产与成本、先小范围试方案后再确定包装与设计。",
+   "source_task_ids": [
+    1022
+   ],
+   "artifact_source_ids": [
+    1022
+   ],
+   "expected_ids": [
+    1022
+   ],
+   "source_hit": true,
+   "keyword_hit": true,
+   "keywords": [
+    "未",
+    "待确认",
+    "没有",
+    "还没"
+   ],
+   "quote_present": true,
+   "query_plan": {
+    "intent": "answer",
+    "time_label": null,
+    "scope_mode": "selected",
+    "material_ids": [
+     1022
+    ],
+    "is_correction": false,
+    "source": "rule",
+    "rewritten_query": "材料 1022 合作厂家和最终价格定了吗？",
+    "original_question": "材料 1022 合作厂家和最终价格定了吗？"
+   },
+   "stats": {
+    "llm_calls": 1,
+    "total_tokens": 1500,
+    "steps": 3,
+    "latency_ms": 3000
+   },
+   "note": "选中材料；应承认未定，不编造"
+  },
+  {
+   "id": "E006",
+   "question": "品牌周边单件成本建议控制在多少？",
+   "status": "succeeded",
+   "error_code": null,
+   "latency_ms": 2981.4,
+   "summary": "材料 1022 建议品牌周边单件成本控制在 50 元以内；该材料还提到量产成本通常可更低，并建议联系专业厂家商谈量产与成本。具体选品和最终价格尚未定论，仍需后续沟通确认。",
+   "source_task_ids": [
+    1022
+   ],
+   "artifact_source_ids": [
+    1022
+   ],
+   "expected_ids": [
+    1022
+   ],
+   "source_hit": true,
+   "keyword_hit": true,
+   "keywords": [
+    "50"
+   ],
+   "quote_present": true,
+   "query_plan": {
+    "intent": "answer",
+    "time_label": null,
+    "scope_mode": "auto",
+    "material_ids": [],
+    "is_correction": false,
+    "source": "rule",
+    "rewritten_query": "品牌周边单件成本建议控制在多少？",
+    "original_question": "品牌周边单件成本建议控制在多少？"
+   },
+   "stats": {
+    "llm_calls": 1,
+    "total_tokens": 1393,
+    "steps": 4,
+    "latency_ms": 3000
+   },
+   "note": "自动检索；应召回 1022"
+  },
+  {
+   "id": "E007",
+   "question": "前期直播渠道是不是要自建品牌直播？",
+   "status": "succeeded",
+   "error_code": null,
+   "latency_ms": 5346.9,
+   "summary": "不是。材料 1022 的建议是前期先借用成熟电商平台的官方旗舰店直播功能来做直播，不必先自建品牌直播渠道，后期再逐步建设自有渠道；其依据是各大电商的官方旗舰店已经可以做直播。同期还提到周边选品可优先无线耳机等，单件成本控制在50元以内，但选品与厂家尚未最终确定。",
+   "source_task_ids": [
+    1022
+   ],
+   "artifact_source_ids": [
+    1022,
+    1022
+   ],
+   "expected_ids": [
+    1022
+   ],
+   "source_hit": true,
+   "keyword_hit": true,
+   "keywords": [
+    "借用",
+    "旗舰店",
+    "不急于自建",
+    "自建"
+   ],
+   "quote_present": true,
+   "query_plan": {
+    "intent": "answer",
+    "time_label": null,
+    "scope_mode": "auto",
+    "material_ids": [],
+    "is_correction": true,
+    "source": "llm",
+    "rewritten_query": "前期直播渠道是不是要自建品牌直播？",
+    "original_question": "前期直播渠道是不是要自建品牌直播？"
+   },
+   "stats": {
+    "llm_calls": 2,
+    "total_tokens": 2472,
+    "steps": 4,
+    "latency_ms": 5000
+   },
+   "note": "自动检索；应说明前期借平台"
+  }
+ ]
+}

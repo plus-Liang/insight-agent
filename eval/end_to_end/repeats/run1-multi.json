@@ -1,0 +1,545 @@
+{
+ "conversations": 11,
+ "turns": 13,
+ "succeeded": 13,
+ "source_hit_rate": 1.0,
+ "keyword_hit_rate": 1.0,
+ "refusal_success_rate": 1.0,
+ "quote_present_rate": 0.7692,
+ "avg_latency_ms": 4452.7,
+ "rows": [
+  {
+   "id": "M001",
+   "turn": 1,
+   "question": "这两份材料里，退避间隔的改法有什么不同？",
+   "status": "succeeded",
+   "error_code": null,
+   "latency_ms": 4361.4,
+   "summary": "（以下仅基于你勾选的 2 份材料）材料 927 与材料 928 对退避间隔的改法不同。材料 927 处于方案阶段：原为固定间隔重试，高峰期积压约两万条，李四建议改为指数退避，分十五秒、一分钟、五分钟三档，改动集中在重试调度器一个模块，周三前出设计稿待评审。材料 928 处于联调阶段：设计稿评审已过、代码写完，李四发现十五秒仍太密，想把起步间隔改为三十秒，并在本周联调中一并验证，联调报告还要给出退避间隔对比数据、周五晚前发群。两处相同点在于都针对同一条支付重试线、都直接影响重试调度节奏；区别在于材料 927 是从固定间隔改为三档指数退避的总体方案，材料 928 是在其基础上只把起步档加长，并要求用对比数据验证。",
+   "expected_ids": [
+    927,
+    928
+   ],
+   "source_task_ids": [
+    927,
+    928,
+    927,
+    928,
+    928
+   ],
+   "source_hit": true,
+   "keyword_hit": true,
+   "refusal_hit": null,
+   "negative": false,
+   "quote_present": true,
+   "query_plan": {
+    "intent": "answer",
+    "time_label": null,
+    "scope_mode": "selected",
+    "material_ids": [
+     927,
+     928
+    ],
+    "is_correction": false,
+    "source": "rule",
+    "rewritten_query": "这两份材料里，退避间隔的改法有什么不同？",
+    "original_question": "这两份材料里，退避间隔的改法有什么不同？"
+   },
+   "stats": {
+    "llm_calls": 1,
+    "total_tokens": 2276,
+    "steps": 3,
+    "latency_ms": 4000
+   },
+   "note": "多材料对比"
+  },
+  {
+   "id": "M002",
+   "turn": 1,
+   "question": "这两份材料里，谁负责联调报告？",
+   "status": "succeeded",
+   "error_code": null,
+   "latency_ms": 3744.3,
+   "summary": "（以下仅基于你勾选的 2 份材料）材料 928 提到联调报告：李四需安排两人撰写联调报告，报告要包含退避间隔的对比数据，并在周五晚之前发群。材料 927 没有提到联调报告的分工，只提到评审通过后由李四周四排人跟进改造，下周五进行联调。因此，联调报告的责任人是李四，由他安排两人撰写；材料 927 未涉及报告由谁负责。",
+   "expected_ids": [
+    927,
+    928
+   ],
+   "source_task_ids": [
+    927,
+    928,
+    928,
+    927
+   ],
+   "source_hit": true,
+   "keyword_hit": true,
+   "refusal_hit": null,
+   "negative": false,
+   "quote_present": true,
+   "query_plan": {
+    "intent": "answer",
+    "time_label": null,
+    "scope_mode": "selected",
+    "material_ids": [
+     927,
+     928
+    ],
+    "is_correction": false,
+    "source": "rule",
+    "rewritten_query": "这两份材料里，谁负责联调报告？",
+    "original_question": "这两份材料里，谁负责联调报告？"
+   },
+   "stats": {
+    "llm_calls": 1,
+    "total_tokens": 2145,
+    "steps": 3,
+    "latency_ms": 3000
+   },
+   "note": "多材料归属"
+  },
+  {
+   "id": "M003",
+   "turn": 1,
+   "question": "930 和 1016 各自最大的风险是什么？",
+   "status": "succeeded",
+   "error_code": null,
+   "latency_ms": 6531.8,
+   "summary": "（以下仅基于你勾选的 2 份材料）材料 930 的最大风险是尾款工单：测试环境未复现、研发仍在排查，本周关闭存在不确定性；若本周五仍未关闭，需直接升级给张三。材料 1016 的最大风险有两项：一是试吃摊的水电与卫生许可，水电由张三找市场方落实、设备清单周五前交给张三，卫生许可由王五下周去办；二是手作摊主已招十八家、还差两家，报名截止下周五，凑不满就减两个摊位。",
+   "expected_ids": [
+    930,
+    1016
+   ],
+   "source_task_ids": [
+    930,
+    1016,
+    930,
+    930,
+    1016,
+    1016
+   ],
+   "source_hit": true,
+   "keyword_hit": true,
+   "refusal_hit": null,
+   "negative": false,
+   "quote_present": true,
+   "query_plan": {
+    "intent": "answer",
+    "time_label": null,
+    "scope_mode": "selected",
+    "material_ids": [
+     930,
+     1016
+    ],
+    "is_correction": false,
+    "source": "rule",
+    "rewritten_query": "930 和 1016 各自最大的风险是什么？",
+    "original_question": "930 和 1016 各自最大的风险是什么？"
+   },
+   "stats": {
+    "llm_calls": 1,
+    "total_tokens": 2595,
+    "steps": 3,
+    "latency_ms": 6000
+   },
+   "note": "多材料风险"
+  },
+  {
+   "id": "M004",
+   "turn": 1,
+   "question": "老街市集定在哪几天？",
+   "status": "succeeded",
+   "error_code": null,
+   "latency_ms": 2200.0,
+   "summary": "（以下仅基于你勾选的 1 份材料）根据材料 1016，老街市集定在五一假期的三天；具体日期尚未在材料中列出。会议同时确定了摊位和宣传安排，例如王五的烘焙铺子报两个摊位（一个卖面包，一个做现场试吃）。",
+   "expected_ids": [
+    1016
+   ],
+   "source_task_ids": [
+    1016,
+    1016,
+    1016
+   ],
+   "source_hit": true,
+   "keyword_hit": true,
+   "refusal_hit": null,
+   "negative": false,
+   "quote_present": true,
+   "query_plan": {
+    "intent": "answer",
+    "time_label": null,
+    "scope_mode": "selected",
+    "material_ids": [
+     1016
+    ],
+    "is_correction": false,
+    "source": "rule",
+    "rewritten_query": "老街市集定在哪几天？",
+    "original_question": "老街市集定在哪几天？"
+   },
+   "stats": {
+    "llm_calls": 1,
+    "total_tokens": 1449,
+    "steps": 3,
+    "latency_ms": 2000
+   },
+   "note": "多轮第1问"
+  },
+  {
+   "id": "M004",
+   "turn": 2,
+   "question": "那现在最大的风险是什么？",
+   "status": "succeeded",
+   "error_code": null,
+   "latency_ms": 5030.5,
+   "summary": "（以下仅基于你勾选的 1 份材料）根据材料 1016，会上点出的主要风险集中在两处：一是试吃摊的合规和现场运营，王五的烘焙铺子做现场试吃，试吃摊需要水电，要由市场方确认；卫生许可也是现场运营风险，王五下周去办，设备清单须周五前交给张三，并由张三找市场方落实水电，否则市集期间可能被拦或无法试吃。二是手作摊主数量不足：已招十八家、还差两家，赵六再发一轮征集、截止下周五，凑不满就减两个摊位。材料并未明确排序说哪一项是“最大”风险。",
+   "expected_ids": [
+    1016
+   ],
+   "source_task_ids": [
+    1016,
+    1016,
+    1016,
+    1016
+   ],
+   "source_hit": true,
+   "keyword_hit": true,
+   "refusal_hit": null,
+   "negative": false,
+   "quote_present": true,
+   "query_plan": {
+    "intent": "answer",
+    "time_label": null,
+    "scope_mode": "selected",
+    "material_ids": [
+     1016
+    ],
+    "is_correction": false,
+    "source": "rule",
+    "rewritten_query": "那现在最大的风险是什么？",
+    "original_question": "那现在最大的风险是什么？"
+   },
+   "stats": {
+    "llm_calls": 1,
+    "total_tokens": 1906,
+    "steps": 3,
+    "latency_ms": 4000
+   },
+   "note": "多轮第2问；依赖上文"
+  },
+  {
+   "id": "M005",
+   "turn": 1,
+   "question": "调度器联调什么时候出结果？",
+   "status": "succeeded",
+   "error_code": null,
+   "latency_ms": 2946.4,
+   "summary": "（以下仅基于你勾选的 1 份材料）材料 928 显示，调度器联调在下周五出结果。联调本身在本周进行；李四已经完成代码和设计稿评审，为了验证把退避间隔从十五秒调整为三十秒起步，这一项会在联调中一并验证。联调报告需要包含退避间隔的对比数据，并在周五晚之前发到群里。",
+   "expected_ids": [
+    928
+   ],
+   "source_task_ids": [
+    928,
+    928,
+    928
+   ],
+   "source_hit": true,
+   "keyword_hit": true,
+   "refusal_hit": null,
+   "negative": false,
+   "quote_present": true,
+   "query_plan": {
+    "intent": "answer",
+    "time_label": null,
+    "scope_mode": "selected",
+    "material_ids": [
+     928
+    ],
+    "is_correction": false,
+    "source": "rule",
+    "rewritten_query": "调度器联调什么时候出结果？",
+    "original_question": "调度器联调什么时候出结果？"
+   },
+   "stats": {
+    "llm_calls": 1,
+    "total_tokens": 1525,
+    "steps": 3,
+    "latency_ms": 2000
+   },
+   "note": "多轮第1问"
+  },
+  {
+   "id": "M005",
+   "turn": 2,
+   "question": "报告需要包含什么？",
+   "status": "succeeded",
+   "error_code": null,
+   "latency_ms": 1609.4,
+   "summary": "（以下仅基于你勾选的 1 份材料）材料 928 显示，联调报告需要包含退避间隔的对比数据：退避间隔拟由十五秒改为三十秒起步，作为参数调整的验证依据。该报告由李四安排两人撰写，并在周五晚之前发到群里。",
+   "expected_ids": [
+    928
+   ],
+   "source_task_ids": [
+    928,
+    928
+   ],
+   "source_hit": true,
+   "keyword_hit": true,
+   "refusal_hit": null,
+   "negative": false,
+   "quote_present": true,
+   "query_plan": {
+    "intent": "answer",
+    "time_label": null,
+    "scope_mode": "selected",
+    "material_ids": [
+     928
+    ],
+    "is_correction": false,
+    "source": "rule",
+    "rewritten_query": "报告需要包含什么？",
+    "original_question": "报告需要包含什么？"
+   },
+   "stats": {
+    "llm_calls": 1,
+    "total_tokens": 1524,
+    "steps": 3,
+    "latency_ms": 2000
+   },
+   "note": "多轮第2问；依赖上文"
+  },
+  {
+   "id": "M006",
+   "turn": 1,
+   "question": "尾款工单本周五前没关闭会怎样？",
+   "status": "succeeded",
+   "error_code": null,
+   "latency_ms": 7162.7,
+   "summary": "按材料 930，尾款工单若到本周五仍未关闭，就直接升级给张三。材料 930 还提到，该工单在测试环境未复现，研发仍在排查，能否在本周关闭仍有不确定性；张三要求李四持续跟进到本周五，并及时同步进展。材料 929 中，李四也承诺由自己跟进，并计划周二询问进度，以避免拖到周末，但没有说明逾期后升级给谁。因此，关于周五未关闭的明确处理方式是“升级给张三”，这一处置只在材料 930 中有记录。",
+   "expected_ids": [
+    930
+   ],
+   "source_task_ids": [
+    929,
+    930,
+    930,
+    930,
+    929,
+    929
+   ],
+   "source_hit": true,
+   "keyword_hit": true,
+   "refusal_hit": null,
+   "negative": false,
+   "quote_present": true,
+   "query_plan": {
+    "intent": "answer",
+    "time_label": null,
+    "scope_mode": "auto",
+    "material_ids": [],
+    "is_correction": false,
+    "source": "llm",
+    "rewritten_query": "尾款工单本周五前没关闭会怎样？",
+    "original_question": "尾款工单本周五前没关闭会怎样？"
+   },
+   "stats": {
+    "llm_calls": 2,
+    "total_tokens": 3331,
+    "steps": 4,
+    "latency_ms": 7000
+   },
+   "note": "自动检索"
+  },
+  {
+   "id": "M007",
+   "turn": 1,
+   "question": "调度器联调报告要包含什么数据？",
+   "status": "succeeded",
+   "error_code": null,
+   "latency_ms": 5139.9,
+   "summary": "材料 928 显示，调度器联调报告必须包含退避间隔的对比数据（退避间隔拟从十五秒改为三十秒起步，需在联调中一并验证），该报告是联调结果输出与参数调整验证的重要交付物。报告由李四安排两人撰写，并在周五晚之前发群；联调本周进行，下周五出结果。",
+   "expected_ids": [
+    928
+   ],
+   "source_task_ids": [
+    928,
+    928,
+    928
+   ],
+   "source_hit": true,
+   "keyword_hit": true,
+   "refusal_hit": null,
+   "negative": false,
+   "quote_present": true,
+   "query_plan": {
+    "intent": "answer",
+    "time_label": null,
+    "scope_mode": "auto",
+    "material_ids": [],
+    "is_correction": false,
+    "source": "rule",
+    "rewritten_query": "调度器联调报告要包含什么数据？",
+    "original_question": "调度器联调报告要包含什么数据？"
+   },
+   "stats": {
+    "llm_calls": 1,
+    "total_tokens": 1480,
+    "steps": 4,
+    "latency_ms": 5000
+   },
+   "note": "自动检索"
+  },
+  {
+   "id": "M008",
+   "turn": 1,
+   "question": "老街市集试吃摊的风险是什么？",
+   "status": "succeeded",
+   "error_code": null,
+   "latency_ms": 4419.4,
+   "summary": "根据材料 1016，试吃摊主要有两类风险：第一是合规风险，现场运营需要办理卫生许可，王五定在下周去办；第二是场地条件风险，试吃摊需要水电，必须由市场方确认，并由张三去找市场方落实，否则市集期间可能被拦或无法试吃。为避免这些风险，王五需要周五前把设备清单交给张三，配合水电落实。材料未提及其他试吃摊风险。",
+   "expected_ids": [
+    1016
+   ],
+   "source_task_ids": [
+    1016,
+    1016,
+    1016,
+    1016
+   ],
+   "source_hit": true,
+   "keyword_hit": true,
+   "refusal_hit": null,
+   "negative": false,
+   "quote_present": true,
+   "query_plan": {
+    "intent": "answer",
+    "time_label": null,
+    "scope_mode": "auto",
+    "material_ids": [],
+    "is_correction": false,
+    "source": "rule",
+    "rewritten_query": "老街市集试吃摊的风险是什么？",
+    "original_question": "老街市集试吃摊的风险是什么？"
+   },
+   "stats": {
+    "llm_calls": 1,
+    "total_tokens": 1624,
+    "steps": 4,
+    "latency_ms": 4000
+   },
+   "note": "自动检索"
+  },
+  {
+   "id": "M009",
+   "turn": 1,
+   "question": "老街市集摊位费和押金怎么规定？",
+   "status": "succeeded",
+   "error_code": null,
+   "latency_ms": 3125.0,
+   "summary": "（以下仅基于你勾选的 1 份材料）材料 1016 只说明摊位费“按往年标准执行”，没有给出具体金额；摊位费收齐后统一画摊位图。押金方面，手作摊主押金为一百元，撤场干净后退还，用于约束撤场卫生。",
+   "expected_ids": [
+    1016
+   ],
+   "source_task_ids": [
+    1016,
+    1016
+   ],
+   "source_hit": true,
+   "keyword_hit": true,
+   "refusal_hit": null,
+   "negative": false,
+   "quote_present": false,
+   "query_plan": {
+    "intent": "answer",
+    "time_label": null,
+    "scope_mode": "selected",
+    "material_ids": [
+     1016
+    ],
+    "is_correction": false,
+    "source": "rule",
+    "rewritten_query": "老街市集摊位费和押金怎么规定？",
+    "original_question": "老街市集摊位费和押金怎么规定？"
+   },
+   "stats": {
+    "llm_calls": 1,
+    "total_tokens": 1649,
+    "steps": 3,
+    "latency_ms": 2000
+   },
+   "note": "正例：材料有说法（按往年标准、手作摊主押金100元）"
+  },
+  {
+   "id": "M010",
+   "turn": 1,
+   "question": "量子计算机的退相干时间是多少？",
+   "status": "succeeded",
+   "error_code": null,
+   "latency_ms": 9384.0,
+   "summary": "没有找到与这个问题相关的材料。可以换个说法，或在输入框里选 1–5 份材料再问。",
+   "expected_ids": [],
+   "source_task_ids": [],
+   "source_hit": null,
+   "keyword_hit": true,
+   "refusal_hit": true,
+   "negative": true,
+   "quote_present": false,
+   "query_plan": {
+    "intent": "answer",
+    "time_label": null,
+    "scope_mode": "auto",
+    "material_ids": [],
+    "is_correction": false,
+    "source": "rule",
+    "rewritten_query": "量子计算机的退相干时间是多少？",
+    "original_question": "量子计算机的退相干时间是多少？"
+   },
+   "stats": {
+    "llm_calls": 0,
+    "total_tokens": 0,
+    "steps": 4,
+    "latency_ms": 9000
+   },
+   "note": "负例：材料库无相关内容，应拒答"
+  },
+  {
+   "id": "M011",
+   "turn": 1,
+   "question": "材料 1022 的发布会日期是哪天？",
+   "status": "succeeded",
+   "error_code": null,
+   "latency_ms": 2229.9,
+   "summary": "（以下仅基于你勾选的 1 份材料）材料 1022 没有提到发布会日期。该材料讨论的是品牌直播与手机周边选品，包括前期借用电商平台官方旗舰店直播、优先考虑无线耳机等周边、单件成本控制在 50 元以内、面向年轻人用盲盒与包装设计增强吸引力，以及选品与厂家仍待确认；其中没有任何关于发布会时间的信息。",
+   "expected_ids": [
+    1022
+   ],
+   "source_task_ids": [
+    1022,
+    1022
+   ],
+   "source_hit": true,
+   "keyword_hit": true,
+   "refusal_hit": true,
+   "negative": true,
+   "quote_present": false,
+   "query_plan": {
+    "intent": "answer",
+    "time_label": null,
+    "scope_mode": "selected",
+    "material_ids": [
+     1022
+    ],
+    "is_correction": false,
+    "source": "rule",
+    "rewritten_query": "材料 1022 的发布会日期是哪天？",
+    "original_question": "材料 1022 的发布会日期是哪天？"
+   },
+   "stats": {
+    "llm_calls": 1,
+    "total_tokens": 1326,
+    "steps": 3,
+    "latency_ms": 2000
+   },
+   "note": "负例：1022 未提到发布会日期，应明确没提"
+  }
+ ]
+}
