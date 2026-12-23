@@ -328,7 +328,7 @@ class StepExecutionMixin:
                         "要只看勾选的材料，还是按时间筛？"
                     ),
                     source="rule",
-                    complete=True,
+                    complete=False,
                     reason="selected_time_conflict",
                 )
             if looks_like_correction(text):
@@ -360,6 +360,15 @@ class StepExecutionMixin:
                 complete=True,
                 reason="unclear",
             )
+        if not re.search(r"[\u4e00-\u9fffA-Za-z0-9]", text):
+            return QueryPlan(
+                intent="clarify",
+                rewritten_query="",
+                clarify_question="这句我还没太明白：你想查材料里的什么？",
+                source="rule",
+                complete=True,
+                reason="unclear",
+            )
         if _CHAT_ONLY.fullmatch(text):
             return QueryPlan(intent="chat", rewritten_query="", source="rule", complete=True)
 
@@ -382,7 +391,10 @@ class StepExecutionMixin:
         list_cue = bool(
             re.search(r"(有哪些|哪些|有什么|列出|清单).*(材料|录音|笔记)|(材料|录音|笔记).*(有哪些|哪些|有什么)", text)
         )
-        mixed = list_cue and bool(_MIXED_PATTERN.search(text))
+        mixed = list_cue and (
+            bool(_MIXED_PATTERN.search(text))
+            or text.count("？") + text.count("?") >= 2
+        )
         explicit_ids: list[str] = []
         for pattern in _EXPLICIT_ID_PATTERNS:
             for match in pattern.finditer(text):
@@ -562,6 +574,19 @@ class StepExecutionMixin:
                 scope_mode=plan.scope_mode,
                 material_ids=plan.material_ids,
                 clarify_question="你是想先列材料，还是问材料里的内容？",
+                source="fallback",
+                complete=True,
+                reason=reason,
+            )
+        if reason == "selected_time_conflict":
+            return QueryPlan(
+                intent="clarify",
+                scope_mode=plan.scope_mode,
+                material_ids=plan.material_ids,
+                is_correction=plan.is_correction,
+                clarify_question=plan.clarify_question or (
+                    "你勾选了材料，但问题里带了时间；要只看勾选的材料，还是按时间筛？"
+                ),
                 source="fallback",
                 complete=True,
                 reason=reason,

@@ -1,0 +1,7 @@
+{"id":"E001","question":"材料 1022 建议单件成本控制在多少？","material_ids":[1022],"expected_ids":[1022],"keywords":["50"],"note":"选中材料；成本控制"}
+{"id":"E002","question":"材料 1022 前期直播渠道建议怎么做？","material_ids":[1022],"expected_ids":[1022],"keywords":["借用","旗舰店","自建"],"note":"选中材料；直播渠道"}
+{"id":"E003","question":"材料 1022 周边选品优先考虑哪些？","material_ids":[1022],"expected_ids":[1022],"keywords":["无线耳机","屏幕","充电膜","手机盒"],"note":"选中材料；周边选品"}
+{"id":"E004","question":"材料 1022 目标人群和包装设计有什么建议？","material_ids":[1022],"expected_ids":[1022],"keywords":["年轻人","盲盒","包装"],"note":"选中材料；人群与包装"}
+{"id":"E005","question":"材料 1022 合作厂家和最终价格定了吗？","material_ids":[1022],"expected_ids":[1022],"keywords":["未","待确认","没有","还没"],"note":"选中材料；应承认未定，不编造"}
+{"id":"E006","question":"品牌周边单件成本建议控制在多少？","material_ids":[],"expected_ids":[1022],"keywords":["50"],"note":"自动检索；应召回 1022"}
+{"id":"E007","question":"前期直播渠道是不是要自建品牌直播？","material_ids":[],"expected_ids":[1022],"keywords":["借用","旗舰店","不急于自建","自建"],"note":"自动检索；应说明前期借平台"}

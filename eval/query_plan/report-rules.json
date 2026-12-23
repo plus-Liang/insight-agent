@@ -1,31 +1,31 @@
 {
  "mode": "rules",
  "total_records": 99,
- "total": 73,
- "context_needed_excluded": 26,
- "real": 64,
+ "total": 90,
+ "context_needed_excluded": 9,
+ "real": 81,
  "constructed": 9,
  "metrics": {
-  "intent_accuracy": 0.9589,
-  "time_accuracy": 0.9863,
+  "intent_accuracy": 0.9667,
+  "time_accuracy": 0.9889,
   "correction_accuracy": 1.0,
   "scope_accuracy": 1.0,
-  "all_slot_accuracy": 0.9452,
-  "rule_plan_rate": 0.6301,
+  "all_slot_accuracy": 0.9556,
+  "rule_plan_rate": 0.6778,
   "llm_plan_rate": 0.0,
-  "fallback_rate": 0.3699,
+  "fallback_rate": 0.3222,
   "llm_calls": 0,
   "tokens": 0,
   "avg_latency_ms": 0.0,
   "p95_latency_ms": 0.0
  },
  "real_metrics": {
-  "total": 64,
-  "intent_accuracy": 0.9688,
+  "total": 81,
+  "intent_accuracy": 0.9753,
   "time_accuracy": 1.0,
   "correction_accuracy": 1.0,
   "scope_accuracy": 1.0,
-  "all_slot_accuracy": 0.9688,
+  "all_slot_accuracy": 0.9753,
   "llm_calls": 0,
   "tokens": 0
  },
@@ -47,13 +47,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "clarify",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": false,
@@ -64,8 +64,8 @@
    },
    "source": "fallback",
    "time_label": null,
-   "reason": "time_ambiguous",
-   "note": "",
+   "reason": "selected_time_conflict",
+   "note": "真实会话上下文",
    "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
@@ -73,19 +73,19 @@
    "dataset_source": "real_session"
   },
   {
-   "id": "Q086",
-   "question": "???????????",
+   "id": "Q031",
+   "question": "这三份材料里，本周五前必须完成的分别是什么？",
    "expected": {
-    "intent": "clarify",
-    "time_kind": null,
-    "is_correction": false,
-    "scope_mode": "auto"
-   },
-   "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
+   },
+   "got": {
+    "intent": "clarify",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": false,
@@ -96,8 +96,8 @@
    },
    "source": "fallback",
    "time_label": null,
-   "reason": "short_ambiguous",
-   "note": "",
+   "reason": "selected_time_conflict",
+   "note": "真实会话上下文",
    "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
@@ -177,13 +177,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -195,9 +195,9 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
-   "context_needed": true,
-   "latency_ms": 1.1,
+   "note": "真实会话上下文",
+   "context_needed": false,
+   "latency_ms": 0.5,
    "llm_calls": 0,
    "tokens": 0,
    "dataset_source": "real_session"
@@ -209,13 +209,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -227,9 +227,9 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
-   "context_needed": true,
-   "latency_ms": 0.1,
+   "note": "真实会话上下文",
+   "context_needed": false,
+   "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
    "dataset_source": "real_session"
@@ -241,13 +241,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -259,8 +259,8 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
-   "context_needed": true,
+   "note": "真实会话上下文",
+   "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
@@ -273,13 +273,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -291,8 +291,8 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
-   "context_needed": true,
+   "note": "真实会话上下文",
+   "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
@@ -305,13 +305,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -323,8 +323,8 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
-   "context_needed": true,
+   "note": "真实会话上下文",
+   "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
@@ -337,13 +337,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -355,8 +355,8 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
-   "context_needed": true,
+   "note": "真实会话上下文",
+   "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
@@ -369,13 +369,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -387,7 +387,7 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
+   "note": "真实会话上下文",
    "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
@@ -401,13 +401,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -419,8 +419,8 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
-   "context_needed": true,
+   "note": "真实会话上下文",
+   "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
@@ -433,13 +433,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -451,8 +451,8 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
-   "context_needed": true,
+   "note": "真实会话上下文",
+   "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
@@ -465,13 +465,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -483,8 +483,8 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
-   "context_needed": true,
+   "note": "真实会话上下文",
+   "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
@@ -497,13 +497,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -515,7 +515,7 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
+   "note": "真实会话上下文",
    "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
@@ -529,13 +529,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -544,11 +544,11 @@
     "scope": true,
     "all": true
    },
-   "source": "fallback",
+   "source": "rule",
    "time_label": null,
-   "reason": "short_ambiguous",
-   "note": "",
-   "context_needed": true,
+   "reason": null,
+   "note": "真实会话上下文",
+   "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
@@ -581,7 +581,7 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 0.0,
+   "latency_ms": 1.6,
    "llm_calls": 0,
    "tokens": 0,
    "dataset_source": "real_session"
@@ -613,7 +613,7 @@
    "reason": null,
    "note": "",
    "context_needed": true,
-   "latency_ms": 0.0,
+   "latency_ms": 0.1,
    "llm_calls": 0,
    "tokens": 0,
    "dataset_source": "real_session"
@@ -625,13 +625,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -643,8 +643,8 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
-   "context_needed": true,
+   "note": "真实会话上下文",
+   "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
@@ -881,13 +881,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -899,7 +899,7 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
+   "note": "真实会话上下文",
    "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
@@ -913,13 +913,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -931,7 +931,7 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
+   "note": "真实会话上下文",
    "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
@@ -945,13 +945,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -963,7 +963,7 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
+   "note": "真实会话上下文",
    "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
@@ -977,13 +977,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -995,7 +995,7 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
+   "note": "真实会话上下文",
    "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
@@ -1009,13 +1009,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -1027,7 +1027,7 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
+   "note": "真实会话上下文",
    "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
@@ -1041,13 +1041,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -1059,7 +1059,7 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
+   "note": "真实会话上下文",
    "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
@@ -1073,13 +1073,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -1091,7 +1091,7 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
+   "note": "真实会话上下文",
    "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
@@ -1105,13 +1105,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "clarify",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": false,
@@ -1122,8 +1122,8 @@
    },
    "source": "fallback",
    "time_label": null,
-   "reason": "time_ambiguous",
-   "note": "",
+   "reason": "selected_time_conflict",
+   "note": "真实会话上下文",
    "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
@@ -1137,13 +1137,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "clarify",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": false,
@@ -1154,9 +1154,9 @@
    },
    "source": "fallback",
    "time_label": null,
-   "reason": "time_ambiguous",
-   "note": "",
-   "context_needed": true,
+   "reason": "selected_time_conflict",
+   "note": "真实会话上下文",
+   "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
@@ -1169,13 +1169,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -1187,8 +1187,8 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
-   "context_needed": true,
+   "note": "真实会话上下文",
+   "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
@@ -2085,7 +2085,7 @@
    "reason": "short_ambiguous",
    "note": "",
    "context_needed": false,
-   "latency_ms": 0.1,
+   "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
    "dataset_source": "real_session"
@@ -2449,13 +2449,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -2464,11 +2464,11 @@
     "scope": true,
     "all": true
    },
-   "source": "fallback",
+   "source": "rule",
    "time_label": null,
-   "reason": "short_ambiguous",
-   "note": "",
-   "context_needed": true,
+   "reason": null,
+   "note": "真实会话上下文",
+   "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
@@ -2481,13 +2481,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "explicit"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "explicit"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -2499,7 +2499,7 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
+   "note": "真实会话上下文",
    "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
@@ -2513,13 +2513,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -2531,8 +2531,8 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
-   "context_needed": true,
+   "note": "真实会话上下文",
+   "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
@@ -2545,13 +2545,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -2563,8 +2563,8 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
-   "context_needed": true,
+   "note": "真实会话上下文",
+   "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
@@ -2723,7 +2723,7 @@
    "source": "rule",
    "time_label": "今天",
    "reason": null,
-   "note": "",
+   "note": "真实会话上下文",
    "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
@@ -2787,7 +2787,7 @@
    "source": "rule",
    "time_label": "今天",
    "reason": null,
-   "note": "",
+   "note": "真实会话上下文",
    "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
@@ -2900,21 +2900,21 @@
     "scope_mode": "auto"
    },
    "got": {
-    "intent": "answer",
+    "intent": "clarify",
     "time_kind": null,
     "is_correction": false,
     "scope_mode": "auto"
    },
    "hit": {
-    "intent": false,
+    "intent": true,
     "time": true,
     "correction": true,
     "scope": true,
-    "all": false
+    "all": true
    },
-   "source": "fallback",
+   "source": "rule",
    "time_label": null,
-   "reason": "short_ambiguous",
+   "reason": "unclear",
    "note": "",
    "context_needed": false,
    "latency_ms": 0.0,
@@ -3028,23 +3028,23 @@
     "scope_mode": "auto"
    },
    "got": {
-    "intent": "answer",
-    "time_kind": "today",
+    "intent": "clarify",
+    "time_kind": null,
     "is_correction": false,
     "scope_mode": "auto"
    },
    "hit": {
-    "intent": false,
-    "time": false,
+    "intent": true,
+    "time": true,
     "correction": true,
     "scope": true,
-    "all": false
+    "all": true
    },
-   "source": "rule",
-   "time_label": "今天",
-   "reason": null,
-   "note": "",
-   "context_needed": true,
+   "source": "fallback",
+   "time_label": null,
+   "reason": "mixed",
+   "note": "真实会话上下文",
+   "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
@@ -3296,7 +3296,7 @@
     "scope": true,
     "all": true
    },
-   "source": "rule",
+   "source": "fallback",
    "time_label": null,
    "reason": "selected_time_conflict",
    "note": "选中材料 + 时间短语冲突先追问",

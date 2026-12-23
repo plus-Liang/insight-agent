@@ -1,33 +1,33 @@
 {
  "mode": "hybrid",
  "total_records": 99,
- "total": 73,
- "context_needed_excluded": 26,
- "real": 64,
+ "total": 90,
+ "context_needed_excluded": 9,
+ "real": 81,
  "constructed": 9,
  "metrics": {
-  "intent_accuracy": 0.9863,
+  "intent_accuracy": 1.0,
   "time_accuracy": 1.0,
   "correction_accuracy": 1.0,
   "scope_accuracy": 1.0,
-  "all_slot_accuracy": 0.9863,
-  "rule_plan_rate": 0.6301,
-  "llm_plan_rate": 0.3699,
+  "all_slot_accuracy": 1.0,
+  "rule_plan_rate": 0.6778,
+  "llm_plan_rate": 0.3222,
   "fallback_rate": 0.0,
-  "llm_calls": 28,
-  "tokens": 27929,
-  "avg_latency_ms": 624.0,
-  "p95_latency_ms": 1888.1
+  "llm_calls": 29,
+  "tokens": 30618,
+  "avg_latency_ms": 491.5,
+  "p95_latency_ms": 1813.6
  },
  "real_metrics": {
-  "total": 64,
-  "intent_accuracy": 0.9844,
+  "total": 81,
+  "intent_accuracy": 1.0,
   "time_accuracy": 1.0,
   "correction_accuracy": 1.0,
   "scope_accuracy": 1.0,
-  "all_slot_accuracy": 0.9844,
-  "llm_calls": 20,
-  "tokens": 19114
+  "all_slot_accuracy": 1.0,
+  "llm_calls": 21,
+  "tokens": 21801
  },
  "constructed_metrics": {
   "total": 9,
@@ -37,42 +37,9 @@
   "scope_accuracy": 1.0,
   "all_slot_accuracy": 1.0,
   "llm_calls": 8,
-  "tokens": 8815
+  "tokens": 8817
  },
- "failures": [
-  {
-   "id": "Q045",
-   "question": "退款申请一直压着不处理",
-   "expected": {
-    "intent": "answer",
-    "time_kind": null,
-    "is_correction": false,
-    "scope_mode": "auto"
-   },
-   "got": {
-    "intent": "clarify",
-    "time_kind": null,
-    "is_correction": false,
-    "scope_mode": "auto"
-   },
-   "hit": {
-    "intent": false,
-    "time": true,
-    "correction": true,
-    "scope": true,
-    "all": false
-   },
-   "source": "llm",
-   "time_label": null,
-   "reason": null,
-   "note": "",
-   "context_needed": false,
-   "latency_ms": 2458.5,
-   "llm_calls": 1,
-   "tokens": 1087,
-   "dataset_source": "real_session"
-  }
- ],
+ "failures": [],
  "rows": [
   {
    "id": "Q001",
@@ -81,13 +48,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -99,9 +66,9 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
-   "context_needed": true,
-   "latency_ms": 1.2,
+   "note": "真实会话上下文",
+   "context_needed": false,
+   "latency_ms": 0.7,
    "llm_calls": 0,
    "tokens": 0,
    "dataset_source": "real_session"
@@ -113,13 +80,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -131,9 +98,9 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
-   "context_needed": true,
-   "latency_ms": 0.1,
+   "note": "真实会话上下文",
+   "context_needed": false,
+   "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
    "dataset_source": "real_session"
@@ -145,13 +112,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -163,8 +130,8 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
-   "context_needed": true,
+   "note": "真实会话上下文",
+   "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
@@ -177,13 +144,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -195,8 +162,8 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
-   "context_needed": true,
+   "note": "真实会话上下文",
+   "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
@@ -209,13 +176,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -227,8 +194,8 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
-   "context_needed": true,
+   "note": "真实会话上下文",
+   "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
@@ -241,13 +208,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -259,8 +226,8 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
-   "context_needed": true,
+   "note": "真实会话上下文",
+   "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
@@ -273,13 +240,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -291,7 +258,7 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
+   "note": "真实会话上下文",
    "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
@@ -305,13 +272,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -323,8 +290,8 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
-   "context_needed": true,
+   "note": "真实会话上下文",
+   "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
@@ -337,13 +304,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -355,8 +322,8 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
-   "context_needed": true,
+   "note": "真实会话上下文",
+   "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
@@ -369,13 +336,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -387,8 +354,8 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
-   "context_needed": true,
+   "note": "真实会话上下文",
+   "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
@@ -401,13 +368,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -419,7 +386,7 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
+   "note": "真实会话上下文",
    "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
@@ -433,29 +400,29 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
-    "intent": "clarify",
+    "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
-    "intent": false,
+    "intent": true,
     "time": true,
     "correction": true,
     "scope": true,
-    "all": false
+    "all": true
    },
-   "source": "llm",
+   "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
-   "context_needed": true,
-   "latency_ms": 1435.0,
-   "llm_calls": 1,
-   "tokens": 951,
+   "note": "真实会话上下文",
+   "context_needed": false,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
    "dataset_source": "real_session"
   },
   {
@@ -485,7 +452,7 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 0.1,
+   "latency_ms": 1.8,
    "llm_calls": 0,
    "tokens": 0,
    "dataset_source": "real_session"
@@ -517,7 +484,7 @@
    "reason": null,
    "note": "",
    "context_needed": true,
-   "latency_ms": 0.0,
+   "latency_ms": 0.1,
    "llm_calls": 0,
    "tokens": 0,
    "dataset_source": "real_session"
@@ -529,13 +496,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -547,8 +514,8 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
-   "context_needed": true,
+   "note": "真实会话上下文",
+   "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
@@ -581,9 +548,9 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 1082.2,
+   "latency_ms": 1222.4,
    "llm_calls": 1,
-   "tokens": 929,
+   "tokens": 1029,
    "dataset_source": "real_session"
   },
   {
@@ -785,13 +752,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -803,7 +770,7 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
+   "note": "真实会话上下文",
    "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
@@ -817,13 +784,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -835,7 +802,7 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
+   "note": "真实会话上下文",
    "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
@@ -849,13 +816,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -867,7 +834,7 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
+   "note": "真实会话上下文",
    "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
@@ -881,13 +848,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -899,7 +866,7 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
+   "note": "真实会话上下文",
    "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
@@ -913,13 +880,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -931,7 +898,7 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
+   "note": "真实会话上下文",
    "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
@@ -945,13 +912,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -963,7 +930,7 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
+   "note": "真实会话上下文",
    "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
@@ -977,13 +944,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -995,7 +962,7 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
+   "note": "真实会话上下文",
    "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
@@ -1009,13 +976,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -1027,11 +994,11 @@
    "source": "llm",
    "time_label": null,
    "reason": null,
-   "note": "",
+   "note": "真实会话上下文",
    "context_needed": false,
-   "latency_ms": 1211.2,
+   "latency_ms": 1198.1,
    "llm_calls": 1,
-   "tokens": 967,
+   "tokens": 1059,
    "dataset_source": "real_session"
   },
   {
@@ -1041,29 +1008,29 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
-    "intent": "clarify",
+    "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
-    "intent": false,
+    "intent": true,
     "time": true,
     "correction": true,
     "scope": true,
-    "all": false
+    "all": true
    },
    "source": "llm",
    "time_label": null,
    "reason": null,
-   "note": "",
-   "context_needed": true,
-   "latency_ms": 4961.4,
+   "note": "真实会话上下文",
+   "context_needed": false,
+   "latency_ms": 1339.2,
    "llm_calls": 1,
-   "tokens": 1316,
+   "tokens": 1088,
    "dataset_source": "real_session"
   },
   {
@@ -1073,13 +1040,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -1091,8 +1058,8 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
-   "context_needed": true,
+   "note": "真实会话上下文",
+   "context_needed": false,
    "latency_ms": 0.1,
    "llm_calls": 0,
    "tokens": 0,
@@ -1125,9 +1092,9 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 1888.1,
+   "latency_ms": 1200.6,
    "llm_calls": 1,
-   "tokens": 1069,
+   "tokens": 1034,
    "dataset_source": "real_session"
   },
   {
@@ -1157,7 +1124,7 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 0.2,
+   "latency_ms": 0.1,
    "llm_calls": 0,
    "tokens": 0,
    "dataset_source": "real_session"
@@ -1221,7 +1188,7 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 0.1,
+   "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
    "dataset_source": "real_session"
@@ -1253,7 +1220,7 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 0.1,
+   "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
    "dataset_source": "real_session"
@@ -1285,9 +1252,9 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 1129.8,
+   "latency_ms": 1262.8,
    "llm_calls": 1,
-   "tokens": 940,
+   "tokens": 1053,
    "dataset_source": "real_session"
   },
   {
@@ -1349,7 +1316,7 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 0.0,
+   "latency_ms": 0.1,
    "llm_calls": 0,
    "tokens": 0,
    "dataset_source": "real_session"
@@ -1381,9 +1348,9 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 1232.5,
+   "latency_ms": 1139.4,
    "llm_calls": 1,
-   "tokens": 961,
+   "tokens": 1010,
    "dataset_source": "real_session"
   },
   {
@@ -1413,9 +1380,9 @@
    "reason": null,
    "note": "",
    "context_needed": true,
-   "latency_ms": 1678.3,
+   "latency_ms": 2408.8,
    "llm_calls": 1,
-   "tokens": 1021,
+   "tokens": 1192,
    "dataset_source": "real_session"
   },
   {
@@ -1492,26 +1459,26 @@
     "scope_mode": "auto"
    },
    "got": {
-    "intent": "clarify",
+    "intent": "answer",
     "time_kind": null,
     "is_correction": false,
     "scope_mode": "auto"
    },
    "hit": {
-    "intent": false,
+    "intent": true,
     "time": true,
     "correction": true,
     "scope": true,
-    "all": false
+    "all": true
    },
    "source": "llm",
    "time_label": null,
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 2458.5,
+   "latency_ms": 1440.0,
    "llm_calls": 1,
-   "tokens": 1087,
+   "tokens": 1052,
    "dataset_source": "real_session"
   },
   {
@@ -1541,9 +1508,9 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 1168.2,
+   "latency_ms": 1106.5,
    "llm_calls": 1,
-   "tokens": 906,
+   "tokens": 1021,
    "dataset_source": "real_session"
   },
   {
@@ -1605,7 +1572,7 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 0.0,
+   "latency_ms": 0.1,
    "llm_calls": 0,
    "tokens": 0,
    "dataset_source": "real_session"
@@ -1637,9 +1604,9 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 1335.8,
+   "latency_ms": 978.8,
    "llm_calls": 1,
-   "tokens": 988,
+   "tokens": 965,
    "dataset_source": "real_session"
   },
   {
@@ -1669,9 +1636,9 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 906.7,
+   "latency_ms": 1021.1,
    "llm_calls": 1,
-   "tokens": 890,
+   "tokens": 977,
    "dataset_source": "real_session"
   },
   {
@@ -1701,9 +1668,9 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 1106.6,
+   "latency_ms": 1096.3,
    "llm_calls": 1,
-   "tokens": 912,
+   "tokens": 1009,
    "dataset_source": "real_session"
   },
   {
@@ -1733,9 +1700,9 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 1842.6,
+   "latency_ms": 1229.3,
    "llm_calls": 1,
-   "tokens": 967,
+   "tokens": 1032,
    "dataset_source": "real_session"
   },
   {
@@ -1765,9 +1732,9 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 1111.2,
+   "latency_ms": 1813.6,
    "llm_calls": 1,
-   "tokens": 927,
+   "tokens": 1115,
    "dataset_source": "real_session"
   },
   {
@@ -1797,9 +1764,9 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 1539.1,
+   "latency_ms": 4879.0,
    "llm_calls": 1,
-   "tokens": 948,
+   "tokens": 1096,
    "dataset_source": "real_session"
   },
   {
@@ -1829,7 +1796,7 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 0.1,
+   "latency_ms": 0.2,
    "llm_calls": 0,
    "tokens": 0,
    "dataset_source": "real_session"
@@ -1861,9 +1828,9 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 1814.3,
+   "latency_ms": 1248.1,
    "llm_calls": 1,
-   "tokens": 1033,
+   "tokens": 1016,
    "dataset_source": "real_session"
   },
   {
@@ -1925,7 +1892,7 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 0.0,
+   "latency_ms": 0.1,
    "llm_calls": 0,
    "tokens": 0,
    "dataset_source": "real_session"
@@ -1989,9 +1956,9 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 1223.5,
+   "latency_ms": 1237.7,
    "llm_calls": 1,
-   "tokens": 915,
+   "tokens": 1009,
    "dataset_source": "real_session"
   },
   {
@@ -2021,9 +1988,9 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 1727.5,
+   "latency_ms": 1225.2,
    "llm_calls": 1,
-   "tokens": 903,
+   "tokens": 971,
    "dataset_source": "real_session"
   },
   {
@@ -2053,9 +2020,9 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 1875.2,
+   "latency_ms": 800.6,
    "llm_calls": 1,
-   "tokens": 1065,
+   "tokens": 965,
    "dataset_source": "real_session"
   },
   {
@@ -2085,9 +2052,9 @@
    "reason": null,
    "note": "",
    "context_needed": true,
-   "latency_ms": 1853.8,
+   "latency_ms": 2593.2,
    "llm_calls": 1,
-   "tokens": 1053,
+   "tokens": 1191,
    "dataset_source": "real_session"
   },
   {
@@ -2149,7 +2116,7 @@
    "reason": null,
    "note": "",
    "context_needed": true,
-   "latency_ms": 0.0,
+   "latency_ms": 0.1,
    "llm_calls": 0,
    "tokens": 0,
    "dataset_source": "real_session"
@@ -2213,9 +2180,9 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 965.8,
+   "latency_ms": 2625.0,
    "llm_calls": 1,
-   "tokens": 906,
+   "tokens": 1044,
    "dataset_source": "real_session"
   },
   {
@@ -2341,9 +2308,9 @@
    "reason": null,
    "note": "",
    "context_needed": true,
-   "latency_ms": 2693.7,
+   "latency_ms": 2166.1,
    "llm_calls": 1,
-   "tokens": 1187,
+   "tokens": 1152,
    "dataset_source": "real_session"
   },
   {
@@ -2353,45 +2320,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
-   },
-   "got": {
-    "intent": "clarify",
-    "time_kind": null,
-    "is_correction": false,
-    "scope_mode": "auto"
-   },
-   "hit": {
-    "intent": false,
-    "time": true,
-    "correction": true,
-    "scope": true,
-    "all": false
-   },
-   "source": "llm",
-   "time_label": null,
-   "reason": null,
-   "note": "",
-   "context_needed": true,
-   "latency_ms": 1099.9,
-   "llm_calls": 1,
-   "tokens": 945,
-   "dataset_source": "real_session"
-  },
-  {
-   "id": "Q073",
-   "question": "928 里退避间隔是怎么说的？",
-   "expected": {
-    "intent": "answer",
-    "time_kind": null,
-    "is_correction": false,
-    "scope_mode": "explicit"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "explicit"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -2403,9 +2338,41 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
+   "note": "真实会话上下文",
    "context_needed": false,
    "latency_ms": 0.1,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q073",
+   "question": "928 里退避间隔是怎么说的？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "selected"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "selected"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "真实会话上下文",
+   "context_needed": false,
+   "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
    "dataset_source": "real_session"
@@ -2417,13 +2384,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -2435,8 +2402,8 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
-   "context_needed": true,
+   "note": "真实会话上下文",
+   "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
@@ -2449,13 +2416,13 @@
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "got": {
     "intent": "answer",
     "time_kind": null,
     "is_correction": false,
-    "scope_mode": "auto"
+    "scope_mode": "selected"
    },
    "hit": {
     "intent": true,
@@ -2467,8 +2434,8 @@
    "source": "rule",
    "time_label": null,
    "reason": null,
-   "note": "",
-   "context_needed": true,
+   "note": "真实会话上下文",
+   "context_needed": false,
    "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
@@ -2501,7 +2468,7 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 0.0,
+   "latency_ms": 0.1,
    "llm_calls": 0,
    "tokens": 0,
    "dataset_source": "real_session"
@@ -2597,9 +2564,9 @@
    "reason": null,
    "note": "",
    "context_needed": true,
-   "latency_ms": 2819.9,
+   "latency_ms": 1994.4,
    "llm_calls": 1,
-   "tokens": 929,
+   "tokens": 980,
    "dataset_source": "real_session"
   },
   {
@@ -2627,9 +2594,9 @@
    "source": "rule",
    "time_label": "今天",
    "reason": null,
-   "note": "",
+   "note": "真实会话上下文",
    "context_needed": false,
-   "latency_ms": 0.2,
+   "latency_ms": 0.1,
    "llm_calls": 0,
    "tokens": 0,
    "dataset_source": "real_session"
@@ -2661,7 +2628,7 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 0.1,
+   "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
    "dataset_source": "real_session"
@@ -2691,9 +2658,9 @@
    "source": "rule",
    "time_label": "今天",
    "reason": null,
-   "note": "",
+   "note": "真实会话上下文",
    "context_needed": false,
-   "latency_ms": 0.1,
+   "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
    "dataset_source": "real_session"
@@ -2725,7 +2692,7 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 0.1,
+   "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
    "dataset_source": "real_session"
@@ -2757,7 +2724,7 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 0.1,
+   "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
    "dataset_source": "real_session"
@@ -2789,7 +2756,7 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 0.1,
+   "latency_ms": 0.0,
    "llm_calls": 0,
    "tokens": 0,
    "dataset_source": "real_session"
@@ -2816,14 +2783,14 @@
     "scope": true,
     "all": true
    },
-   "source": "llm",
+   "source": "rule",
    "time_label": null,
-   "reason": null,
+   "reason": "unclear",
    "note": "",
    "context_needed": false,
-   "latency_ms": 1018.6,
-   "llm_calls": 1,
-   "tokens": 894,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
    "dataset_source": "real_session"
   },
   {
@@ -2853,9 +2820,9 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 1025.3,
+   "latency_ms": 1555.5,
    "llm_calls": 1,
-   "tokens": 907,
+   "tokens": 1076,
    "dataset_source": "real_session"
   },
   {
@@ -2885,7 +2852,7 @@
    "reason": null,
    "note": "",
    "context_needed": false,
-   "latency_ms": 0.4,
+   "latency_ms": 0.1,
    "llm_calls": 0,
    "tokens": 0,
    "dataset_source": "real_session"
@@ -2917,9 +2884,9 @@
    "reason": null,
    "note": "",
    "context_needed": true,
-   "latency_ms": 1306.4,
+   "latency_ms": 974.9,
    "llm_calls": 1,
-   "tokens": 966,
+   "tokens": 985,
    "dataset_source": "real_session"
   },
   {
@@ -2932,26 +2899,26 @@
     "scope_mode": "auto"
    },
    "got": {
-    "intent": "answer",
-    "time_kind": "today",
+    "intent": "clarify",
+    "time_kind": null,
     "is_correction": false,
     "scope_mode": "auto"
    },
    "hit": {
-    "intent": false,
-    "time": false,
+    "intent": true,
+    "time": true,
     "correction": true,
     "scope": true,
-    "all": false
+    "all": true
    },
-   "source": "rule",
-   "time_label": "今天",
+   "source": "llm",
+   "time_label": null,
    "reason": null,
-   "note": "",
-   "context_needed": true,
-   "latency_ms": 0.1,
-   "llm_calls": 0,
-   "tokens": 0,
+   "note": "真实会话上下文",
+   "context_needed": false,
+   "latency_ms": 1065.3,
+   "llm_calls": 1,
+   "tokens": 1180,
    "dataset_source": "real_session"
   },
   {
@@ -2981,9 +2948,9 @@
    "reason": null,
    "note": "口语列表",
    "context_needed": false,
-   "latency_ms": 1167.3,
+   "latency_ms": 952.9,
    "llm_calls": 1,
-   "tokens": 912,
+   "tokens": 980,
    "dataset_source": "constructed"
   },
   {
@@ -2996,7 +2963,7 @@
     "scope_mode": "auto"
    },
    "got": {
-    "intent": "answer",
+    "intent": "clarify",
     "time_kind": "explicit",
     "is_correction": false,
     "scope_mode": "auto"
@@ -3013,9 +2980,9 @@
    "reason": null,
    "note": "上周三要明确日期，不筛整周",
    "context_needed": false,
-   "latency_ms": 6515.7,
-   "llm_calls": 2,
-   "tokens": 2743,
+   "latency_ms": 3151.6,
+   "llm_calls": 1,
+   "tokens": 1388,
    "dataset_source": "constructed"
   },
   {
@@ -3045,9 +3012,9 @@
    "reason": null,
    "note": "模糊时间，不猜具体日期",
    "context_needed": false,
-   "latency_ms": 1142.8,
+   "latency_ms": 1519.1,
    "llm_calls": 1,
-   "tokens": 925,
+   "tokens": 1045,
    "dataset_source": "constructed"
   },
   {
@@ -3077,9 +3044,9 @@
    "reason": null,
    "note": "指代/时间都模糊",
    "context_needed": false,
-   "latency_ms": 1331.9,
+   "latency_ms": 1082.1,
    "llm_calls": 1,
-   "tokens": 949,
+   "tokens": 976,
    "dataset_source": "constructed"
   },
   {
@@ -3109,9 +3076,9 @@
    "reason": null,
    "note": "混合意图先追问；时间槽允许带出今天",
    "context_needed": false,
-   "latency_ms": 2894.0,
+   "latency_ms": 1814.8,
    "llm_calls": 1,
-   "tokens": 958,
+   "tokens": 1119,
    "dataset_source": "constructed"
   },
   {
@@ -3141,9 +3108,9 @@
    "reason": null,
    "note": "改口；回答或追问都可接受",
    "context_needed": false,
-   "latency_ms": 3365.9,
+   "latency_ms": 1880.4,
    "llm_calls": 1,
-   "tokens": 1374,
+   "tokens": 1131,
    "dataset_source": "constructed"
   },
   {
@@ -3173,9 +3140,9 @@
    "reason": null,
    "note": "改口但无新范围",
    "context_needed": false,
-   "latency_ms": 1465.1,
+   "latency_ms": 1585.1,
    "llm_calls": 1,
-   "tokens": 954,
+   "tokens": 1051,
    "dataset_source": "constructed"
   },
   {
@@ -3189,7 +3156,7 @@
    },
    "got": {
     "intent": "clarify",
-    "time_kind": null,
+    "time_kind": "last_month",
     "is_correction": false,
     "scope_mode": "selected"
    },
@@ -3200,14 +3167,14 @@
     "scope": true,
     "all": true
    },
-   "source": "rule",
-   "time_label": null,
-   "reason": "selected_time_conflict",
+   "source": "llm",
+   "time_label": "上个月",
+   "reason": null,
    "note": "选中材料 + 时间短语冲突先追问",
    "context_needed": false,
-   "latency_ms": 0.1,
-   "llm_calls": 0,
-   "tokens": 0,
+   "latency_ms": 1562.3,
+   "llm_calls": 1,
+   "tokens": 1127,
    "dataset_source": "constructed"
   },
   {

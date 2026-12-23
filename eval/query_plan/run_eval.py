@@ -110,14 +110,16 @@ def main():
     context_needed = 0
     for rec in records:
         started = time.perf_counter()
+        stub.materials_client = _Materials(rec.get("anchor") or "1022")
         ctx = RunContext(
             session_id="eval-" + rec["id"],
-            user_id="106",
+            user_id=str(rec.get("user_id") or 106),
             task_id="",
             goal="ask",
             question=rec["question"],
             material_ids=list(rec.get("selected_ids") or []),
         )
+        ctx.history = list(rec.get("history") or [])
         plan = stub._ensure_query_plan(ctx)
         elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
         trace = plan.to_trace()
