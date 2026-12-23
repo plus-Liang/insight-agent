@@ -145,6 +145,7 @@ def test_explicit_material_id_is_rule_answer():
     plan = stub._rule_query_plan(_ctx("937 和 930 有什么区别？"))
     assert plan.intent == "answer"
     assert plan.complete is True
+    assert plan.scope_mode == "explicit"
     assert plan.rewritten_query == "937 和 930 有什么区别？"
 
 

@@ -47,6 +47,27 @@ def looks_like_correction(text: str) -> bool:
     return bool(_CORRECTION_RE.search(text or ""))
 
 
+def time_kind_from_label(label: str | None) -> str | None:
+    """把 TimeWindow.label 归到稳定类别，供 trace/评测使用（不参与执行）。"""
+    if not label:
+        return None
+    if label.startswith("最近"):
+        if "天" in label:
+            return "recent_days"
+        if "周" in label:
+            return "recent_weeks"
+        if "月" in label:
+            return "recent_months"
+    return {
+        "今天": "today",
+        "昨天": "yesterday",
+        "本周": "this_week",
+        "上周": "last_week",
+        "本月": "this_month",
+        "上个月": "last_month",
+    }.get(label, "explicit")
+
+
 class QueryPlanError(ValueError):
     """LLM 输出无法校验为合法 QueryPlan。"""
 
@@ -71,6 +92,7 @@ class QueryPlan:
         window = self.time_window
         return {
             "intent": self.intent,
+            "time_kind": time_kind_from_label(window.label) if window else None,
             "time_label": window.label if window else None,
             "time_start": window.start.isoformat() if window else None,
             "time_end": window.end.isoformat() if window else None,
@@ -307,11 +329,14 @@ def build_query_plan_messages(
 - confidence: 0..1（自评，只用于分流）
 - clarify_question: 仅 intent=clarify 时填写一句中文追问
 规则：
+- **默认 intent=answer**：只要用户在问材料内容/事实/建议，即使问题很泛、没点名材料、没有证据，也选 answer；检索/回答层会在没找到时说清楚，不需要你在这里追问。
+- 只有问题本身确实无法执行时才 clarify：时间/对象模糊（前阵子、开会那天）、混合意图、选中材料+时间冲突、无意义输入。不要因为“不知道是哪份材料”或“材料里可能没有答案”而 clarify。
 - 混合意图（如“先列材料再问预算会”）先 clarify，不要猜一个。
 - 已有选中材料但又带时间短语：intent=clarify，问清“只看勾选还是按时间筛”。
 - 口语列表：“今天都录了啥/有哪些录音”是 list（时间=today），不是 answer。
 - 时间粒度：“上周三那个会”优先 explicit 的周三日期，不要筛整周；若无法确定是哪一场，可 clarify 并保留 explicit time_range。
 - “前阵子/开会那天/那个会”无法唯一确定时间或对象时，intent=clarify，不要编造日期。
+- time_range 只表示“按材料时间筛选哪些材料”，**不是**材料内容里的截止日期/计划日期。像“下周要发群的两件事”“本周五前必须完成什么”是在问内容，不要设 time_range（null），也不要用它筛材料。
 - 改口：“不对/我说的是/换一个”要设 is_correction=true，并重写为新的问题。
 - 只输出 JSON，不要 markdown，不要解释。字段只能来自上述定义。"""
     user = {

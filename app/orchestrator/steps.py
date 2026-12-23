@@ -383,7 +383,13 @@ class StepExecutionMixin:
             re.search(r"(有哪些|哪些|有什么|列出|清单).*(材料|录音|笔记)|(材料|录音|笔记).*(有哪些|哪些|有什么)", text)
         )
         mixed = list_cue and bool(_MIXED_PATTERN.search(text))
-        explicit = any(pattern.search(text) for pattern in _EXPLICIT_ID_PATTERNS)
+        explicit_ids: list[str] = []
+        for pattern in _EXPLICIT_ID_PATTERNS:
+            for match in pattern.finditer(text):
+                for value in match.groups():
+                    if value and value not in explicit_ids:
+                        explicit_ids.append(value)
+        explicit = bool(explicit_ids)
         task_signal = (
             any(word in text for word in _TASK_KEYWORDS)
             or len(text) >= _LONG_QUESTION
@@ -436,7 +442,7 @@ class StepExecutionMixin:
         return QueryPlan(
             intent="answer",
             time_window=window,
-            scope_mode="auto",
+            scope_mode="explicit" if explicit else "auto",
             rewritten_query=rewritten,
             source="rule",
             complete=True,
@@ -478,7 +484,7 @@ class StepExecutionMixin:
         )
         timeout = float(os.environ.get("AGENT_QUERY_PLAN_TIMEOUT_S", "8") or 8)
         max_tokens = int(os.environ.get("AGENT_QUERY_PLAN_MAX_TOKENS", "600") or 600)
-        threshold = float(os.environ.get("AGENT_QUERY_PLAN_MIN_CONFIDENCE", "0.65") or 0.65)
+        threshold = float(os.environ.get("AGENT_QUERY_PLAN_MIN_CONFIDENCE", "0.5") or 0.5)
         plan = None
         for attempt in range(2):
             reply = client.chat(

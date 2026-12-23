@@ -1,0 +1,3246 @@
+{
+ "mode": "hybrid",
+ "total_records": 99,
+ "total": 73,
+ "context_needed_excluded": 26,
+ "real": 64,
+ "constructed": 9,
+ "metrics": {
+  "intent_accuracy": 0.9863,
+  "time_accuracy": 1.0,
+  "correction_accuracy": 1.0,
+  "scope_accuracy": 1.0,
+  "all_slot_accuracy": 0.9863,
+  "rule_plan_rate": 0.6301,
+  "llm_plan_rate": 0.3699,
+  "fallback_rate": 0.0,
+  "llm_calls": 28,
+  "tokens": 27929,
+  "avg_latency_ms": 624.0,
+  "p95_latency_ms": 1888.1
+ },
+ "real_metrics": {
+  "total": 64,
+  "intent_accuracy": 0.9844,
+  "time_accuracy": 1.0,
+  "correction_accuracy": 1.0,
+  "scope_accuracy": 1.0,
+  "all_slot_accuracy": 0.9844,
+  "llm_calls": 20,
+  "tokens": 19114
+ },
+ "constructed_metrics": {
+  "total": 9,
+  "intent_accuracy": 1.0,
+  "time_accuracy": 1.0,
+  "correction_accuracy": 1.0,
+  "scope_accuracy": 1.0,
+  "all_slot_accuracy": 1.0,
+  "llm_calls": 8,
+  "tokens": 8815
+ },
+ "failures": [
+  {
+   "id": "Q045",
+   "question": "退款申请一直压着不处理",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "clarify",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": false,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": false
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 2458.5,
+   "llm_calls": 1,
+   "tokens": 1087,
+   "dataset_source": "real_session"
+  }
+ ],
+ "rows": [
+  {
+   "id": "Q001",
+   "question": "这两条材料的共同点和差异？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": true,
+   "latency_ms": 1.2,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q002",
+   "question": "请分别列出这两条材料的行动项，并标注证据。20261215-0130",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": true,
+   "latency_ms": 0.1,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q003",
+   "question": "这个笔记集里的材料有哪些共同点和差异？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": true,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q004",
+   "question": "这个笔记集里的材料共同点是什么？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": true,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q005",
+   "question": "这两份材料的共同待办是什么？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": true,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q006",
+   "question": "这两份材料的共同待办是什么？请按负责人归类。",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": true,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q007",
+   "question": "节目讨论了哪些教育产品、保障和风险？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q008",
+   "question": "这两份材料里谁负责联调",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": true,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q009",
+   "question": "上一条里李四负责的联调，他后来做了吗？材料里怎么说的？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": true,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q010",
+   "question": "刚才说的那个联调是谁负责的？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": true,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q011",
+   "question": "谁负责联调？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q012",
+   "question": "他后来做了吗？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "clarify",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": false,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": false
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": true,
+   "latency_ms": 1435.0,
+   "llm_calls": 1,
+   "tokens": 951,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q013",
+   "question": "联调现在进展到哪一步了？设计稿评审过了吗？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.1,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q014",
+   "question": "上次那个老街市集活动是怎么安排的？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": true,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q015",
+   "question": "上次那个老街市集怎么安排的？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": true,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q016",
+   "question": "联调现在进展到哪一步？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 1082.2,
+   "llm_calls": 1,
+   "tokens": 929,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q017",
+   "question": "量子计算机的退相干时间是多少？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.1,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q018",
+   "question": "上次那个联调现在进展到哪一步了？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": true,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q019",
+   "question": "调度器联调现在进展到哪一步了？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q020",
+   "question": "支付重试改造评审安排在哪天？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q021",
+   "question": "联调报告要求包含什么数据、什么时候发群？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q022",
+   "question": "退避间隔现在改成多少秒起步了？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q023",
+   "question": "退避间隔改成多少秒起步？谁负责联调报告？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q024",
+   "question": "联调报告要包含什么数据、什么时候发群？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q025",
+   "question": "谁负责整理附件？方案什么时候发群？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q026",
+   "question": "报销系统哪天切换？切换当天谁值班答疑？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q027",
+   "question": "退换货处理时长的目标是多少？灰度用什么流量比例？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q028",
+   "question": "两场会关于退避间隔的说法分别是什么？有冲突吗？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q029",
+   "question": "这两场会里，附件和直播预告文案分别由谁负责？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q030",
+   "question": "下周需要发群的两件事分别是什么？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 1211.2,
+   "llm_calls": 1,
+   "tokens": 967,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q031",
+   "question": "这三份材料里，本周五前必须完成的分别是什么？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "clarify",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": false,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": false
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": true,
+   "latency_ms": 4961.4,
+   "llm_calls": 1,
+   "tokens": 1316,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q032",
+   "question": "这三份材料各自最大的风险是什么？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": true,
+   "latency_ms": 0.1,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q033",
+   "question": "最近三天联调有什么进展？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": "recent_days",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": "recent_days",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "llm",
+   "time_label": "最近3天",
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 1888.1,
+   "llm_calls": 1,
+   "tokens": 1069,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q034",
+   "question": "上个月那个复盘会说了什么？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": "last_month",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": "last_month",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": "上个月",
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.2,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q035",
+   "question": "上个月那个联调进展到哪一步？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": "last_month",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": "last_month",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": "上个月",
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.1,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q036",
+   "question": "上个月量子计算退相干时间是多少？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": "last_month",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": "last_month",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": "上个月",
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.1,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q037",
+   "question": "今天有什么材料？",
+   "expected": {
+    "intent": "list",
+    "time_kind": "today",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "list",
+    "time_kind": "today",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": "今天",
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.1,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q038",
+   "question": "最近3天联调有什么进展？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": "recent_days",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": "recent_days",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "llm",
+   "time_label": "最近3天",
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 1129.8,
+   "llm_calls": 1,
+   "tokens": 940,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q039",
+   "question": "上个月那次调度器联调进展到哪一步了？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": "last_month",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": "last_month",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": "上个月",
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.1,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q040",
+   "question": "支付重试现在积压多少，修复方案怎么定的？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q041",
+   "question": "客户拜访里对方最在意什么？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 1232.5,
+   "llm_calls": 1,
+   "tokens": 961,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q042",
+   "question": "这段里联调是怎么说的？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "clarify",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": false,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": false
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": true,
+   "latency_ms": 1678.3,
+   "llm_calls": 1,
+   "tokens": 1021,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q043",
+   "question": "验证码短信发不出去，降级方案怎么定的？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.1,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q044",
+   "question": "东西买回来坏了商家又不认账，该怎么办？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.1,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q045",
+   "question": "退款申请一直压着不处理",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "clarify",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": false,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": false
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 2458.5,
+   "llm_calls": 1,
+   "tokens": 1087,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q046",
+   "question": "服务器重试间隔设多大比较合适",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 1168.2,
+   "llm_calls": 1,
+   "tokens": 906,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q047",
+   "question": "摆摊活动怎么安排摊位和宣传",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.1,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q048",
+   "question": "学生作业系统怎么扛住很多人同时用",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q049",
+   "question": "公司换财务系统要注意哪些事",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 1335.8,
+   "llm_calls": 1,
+   "tokens": 988,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q050",
+   "question": "网站访问量一大就崩该怎么办",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 906.7,
+   "llm_calls": 1,
+   "tokens": 890,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q051",
+   "question": "系统扛不住高并发怎么办",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 1106.6,
+   "llm_calls": 1,
+   "tokens": 912,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q052",
+   "question": "单机不够用了怎么扩容",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 1842.6,
+   "llm_calls": 1,
+   "tokens": 967,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q053",
+   "question": "钱一直退不回来是什么原因",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 1111.2,
+   "llm_calls": 1,
+   "tokens": 927,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q054",
+   "question": "怎么让别人愿意来摆摊",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 1539.1,
+   "llm_calls": 1,
+   "tokens": 948,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q055",
+   "question": "公司要换系统，我们该提前准备什么",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.1,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q056",
+   "question": "哪里能买到又便宜又好的坚果",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 1814.3,
+   "llm_calls": 1,
+   "tokens": 1033,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q057",
+   "question": "退换货处理时长的目标是多少小时",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.1,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q058",
+   "question": "联调报告要包含什么数据、什么时候发群",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q059",
+   "question": "老街市集摊位费怎么收、押金多少",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q060",
+   "question": "报销系统哪天切换",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 1223.5,
+   "llm_calls": 1,
+   "tokens": 915,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q061",
+   "question": "图书管理系统为什么要拆微服务",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 1727.5,
+   "llm_calls": 1,
+   "tokens": 903,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q062",
+   "question": "电脑配置不够用该怎么办",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 1875.2,
+   "llm_calls": 1,
+   "tokens": 1065,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q063",
+   "question": "这家餐厅的招牌菜是什么",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "clarify",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": false,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": false
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": true,
+   "latency_ms": 1853.8,
+   "llm_calls": 1,
+   "tokens": 1053,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q064",
+   "question": "927 和 928 对退避间隔的改法有什么不同？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "explicit"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "explicit"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.1,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q065",
+   "question": "上次那个会说了什么？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": true,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q066",
+   "question": "上个月支付模块联调的安排是什么？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": "last_month",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": "last_month",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": "上个月",
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.1,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q067",
+   "question": "保分一对一的赔付条件是什么？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 965.8,
+   "llm_calls": 1,
+   "tokens": 906,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q068",
+   "question": "930 里有没有提到预算？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "explicit"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "explicit"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.1,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q069",
+   "question": "上个月关于联调的那次会，结论是什么？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": "last_month",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": "last_month",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": "上个月",
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.1,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q070",
+   "question": "刚才那场会的结论是什么？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": true,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q071",
+   "question": "最近那场会定了什么？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "clarify",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": false,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": false
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": true,
+   "latency_ms": 2693.7,
+   "llm_calls": 1,
+   "tokens": 1187,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q072",
+   "question": "这场会定了哪些事？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "clarify",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": false,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": false
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": true,
+   "latency_ms": 1099.9,
+   "llm_calls": 1,
+   "tokens": 945,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q073",
+   "question": "928 里退避间隔是怎么说的？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "explicit"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "explicit"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.1,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q074",
+   "question": "上次那个联调会说了什么？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": true,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q075",
+   "question": "这次讨论的预算线定了什么？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": true,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q076",
+   "question": "927 和 928 的退避间隔有什么不同？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "explicit"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "explicit"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q077",
+   "question": "你好",
+   "expected": {
+    "intent": "chat",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "chat",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q078",
+   "question": "退换货平均处理时长现在是多少，目标是多少？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q079",
+   "question": "这场会定了什么？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "clarify",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": false,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": false
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": true,
+   "latency_ms": 2819.9,
+   "llm_calls": 1,
+   "tokens": 929,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q080",
+   "question": "今天有哪些材料？",
+   "expected": {
+    "intent": "list",
+    "time_kind": "today",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "list",
+    "time_kind": "today",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": "今天",
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.2,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q081",
+   "question": "今天都录了哪些录音",
+   "expected": {
+    "intent": "list",
+    "time_kind": "today",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "list",
+    "time_kind": "today",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": "今天",
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.1,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q082",
+   "question": "今天有哪些录音？",
+   "expected": {
+    "intent": "list",
+    "time_kind": "today",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "list",
+    "time_kind": "today",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": "今天",
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.1,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q083",
+   "question": "最近有哪些材料？",
+   "expected": {
+    "intent": "list",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "list",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.1,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q084",
+   "question": "??????? Agent ????",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.1,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q085",
+   "question": "??????? Agent ????2",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.1,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q086",
+   "question": "???????????",
+   "expected": {
+    "intent": "clarify",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "clarify",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 1018.6,
+   "llm_calls": 1,
+   "tokens": 894,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q087",
+   "question": "预算控制在多少？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 1025.3,
+   "llm_calls": 1,
+   "tokens": 907,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q088",
+   "question": "本周有哪些录音？",
+   "expected": {
+    "intent": "list",
+    "time_kind": "this_week",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "list",
+    "time_kind": "this_week",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": "本周",
+   "reason": null,
+   "note": "",
+   "context_needed": false,
+   "latency_ms": 0.4,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q089",
+   "question": "这场会最后定了什么？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "clarify",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": false,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": false
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "",
+   "context_needed": true,
+   "latency_ms": 1306.4,
+   "llm_calls": 1,
+   "tokens": 966,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "Q090",
+   "question": "这场会最后定了什么？今天有哪些材料？",
+   "expected": {
+    "intent": "clarify",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": "today",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": false,
+    "time": false,
+    "correction": true,
+    "scope": true,
+    "all": false
+   },
+   "source": "rule",
+   "time_label": "今天",
+   "reason": null,
+   "note": "",
+   "context_needed": true,
+   "latency_ms": 0.1,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "real_session"
+  },
+  {
+   "id": "C01",
+   "question": "今天都录了啥？",
+   "expected": {
+    "intent": "list",
+    "time_kind": "today",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "list",
+    "time_kind": "today",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "llm",
+   "time_label": "今天",
+   "reason": null,
+   "note": "口语列表",
+   "context_needed": false,
+   "latency_ms": 1167.3,
+   "llm_calls": 1,
+   "tokens": 912,
+   "dataset_source": "constructed"
+  },
+  {
+   "id": "C02",
+   "question": "上周三那个会说了什么？",
+   "expected": {
+    "intent": "clarify",
+    "time_kind": "explicit",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": "explicit",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "llm",
+   "time_label": "上周三（2026-12-16）",
+   "reason": null,
+   "note": "上周三要明确日期，不筛整周",
+   "context_needed": false,
+   "latency_ms": 6515.7,
+   "llm_calls": 2,
+   "tokens": 2743,
+   "dataset_source": "constructed"
+  },
+  {
+   "id": "C03",
+   "question": "前阵子那个预算会定了什么？",
+   "expected": {
+    "intent": "clarify",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "clarify",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "模糊时间，不猜具体日期",
+   "context_needed": false,
+   "latency_ms": 1142.8,
+   "llm_calls": 1,
+   "tokens": 925,
+   "dataset_source": "constructed"
+  },
+  {
+   "id": "C04",
+   "question": "开会那天那个会说了什么？",
+   "expected": {
+    "intent": "clarify",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "clarify",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "指代/时间都模糊",
+   "context_needed": false,
+   "latency_ms": 1331.9,
+   "llm_calls": 1,
+   "tokens": 949,
+   "dataset_source": "constructed"
+  },
+  {
+   "id": "C05",
+   "question": "先列今天有哪些材料，再告诉我预算会定了什么",
+   "expected": {
+    "intent": "clarify",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "clarify",
+    "time_kind": "today",
+    "is_correction": false,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "llm",
+   "time_label": "今天",
+   "reason": null,
+   "note": "混合意图先追问；时间槽允许带出今天",
+   "context_needed": false,
+   "latency_ms": 2894.0,
+   "llm_calls": 1,
+   "tokens": 958,
+   "dataset_source": "constructed"
+  },
+  {
+   "id": "C06",
+   "question": "不对，我说的是上周那个预算会",
+   "expected": {
+    "intent": "clarify",
+    "time_kind": "last_week",
+    "is_correction": true,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": "last_week",
+    "is_correction": true,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "llm",
+   "time_label": "上周",
+   "reason": null,
+   "note": "改口；回答或追问都可接受",
+   "context_needed": false,
+   "latency_ms": 3365.9,
+   "llm_calls": 1,
+   "tokens": 1374,
+   "dataset_source": "constructed"
+  },
+  {
+   "id": "C07",
+   "question": "不对，换一个会",
+   "expected": {
+    "intent": "clarify",
+    "time_kind": null,
+    "is_correction": true,
+    "scope_mode": "auto"
+   },
+   "got": {
+    "intent": "clarify",
+    "time_kind": null,
+    "is_correction": true,
+    "scope_mode": "auto"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "llm",
+   "time_label": null,
+   "reason": null,
+   "note": "改口但无新范围",
+   "context_needed": false,
+   "latency_ms": 1465.1,
+   "llm_calls": 1,
+   "tokens": 954,
+   "dataset_source": "constructed"
+  },
+  {
+   "id": "C08",
+   "question": "上个月那个会说了什么？",
+   "expected": {
+    "intent": "clarify",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "selected"
+   },
+   "got": {
+    "intent": "clarify",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "selected"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": "selected_time_conflict",
+   "note": "选中材料 + 时间短语冲突先追问",
+   "context_needed": false,
+   "latency_ms": 0.1,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "constructed"
+  },
+  {
+   "id": "C09",
+   "question": "预算定在多少？",
+   "expected": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "selected"
+   },
+   "got": {
+    "intent": "answer",
+    "time_kind": null,
+    "is_correction": false,
+    "scope_mode": "selected"
+   },
+   "hit": {
+    "intent": true,
+    "time": true,
+    "correction": true,
+    "scope": true,
+    "all": true
+   },
+   "source": "rule",
+   "time_label": null,
+   "reason": null,
+   "note": "选中材料纯内容问题",
+   "context_needed": false,
+   "latency_ms": 0.0,
+   "llm_calls": 0,
+   "tokens": 0,
+   "dataset_source": "constructed"
+  }
+ ]
+}
