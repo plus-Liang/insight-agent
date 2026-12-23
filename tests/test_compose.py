@@ -48,6 +48,7 @@ def test_env_contract_has_expected_keys() -> None:
         "LOCAL_EMBED_MODEL_PATH",
     }
     assert env["AGENT_RETRIEVAL_ENABLED"] == "${AGENT_RETRIEVAL_ENABLED:-true}"
+    assert env["AGENT_QUERY_PLAN_MODE"] == "${AGENT_QUERY_PLAN_MODE:-hybrid}"
     assert env["LOCAL_EMBED_MODEL_PATH"] == "/models/bge-small-zh-v1.5"
 
 
