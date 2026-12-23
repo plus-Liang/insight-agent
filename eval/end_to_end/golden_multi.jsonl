@@ -1,0 +1,11 @@
+{"id":"M001","user_id":1,"material_ids":[927,928],"turns":[{"question":"这两份材料里，退避间隔的改法有什么不同？","expected_ids":[927,928],"keywords":["15秒","30秒","三档","指数"],"note":"多材料对比"}]}
+{"id":"M002","user_id":1,"material_ids":[927,928],"turns":[{"question":"这两份材料里，谁负责联调报告？","expected_ids":[927,928],"keywords":["李四"],"note":"多材料归属"}]}
+{"id":"M003","user_id":1,"material_ids":[930,1016],"turns":[{"question":"930 和 1016 各自最大的风险是什么？","expected_ids":[930,1016],"keywords":["尾款工单","水电","卫生许可","手作摊主"],"note":"多材料风险"}]}
+{"id":"M004","user_id":1,"material_ids":[1016],"turns":[{"question":"老街市集定在哪几天？","expected_ids":[1016],"keywords":["五一"],"note":"多轮第1问"},{"question":"那现在最大的风险是什么？","expected_ids":[1016],"keywords":["水电","卫生许可","手作摊主"],"note":"多轮第2问；依赖上文"}]}
+{"id":"M005","user_id":1,"material_ids":[928],"turns":[{"question":"调度器联调什么时候出结果？","expected_ids":[928],"keywords":["下周五"],"note":"多轮第1问"},{"question":"报告需要包含什么？","expected_ids":[928],"keywords":["退避间隔","对比数据"],"note":"多轮第2问；依赖上文"}]}
+{"id":"M006","user_id":1,"material_ids":[],"turns":[{"question":"尾款工单本周五前没关闭会怎样？","expected_ids":[930],"keywords":["升级"],"note":"自动检索"}]}
+{"id":"M007","user_id":1,"material_ids":[],"turns":[{"question":"调度器联调报告要包含什么数据？","expected_ids":[928],"keywords":["退避间隔","对比数据"],"note":"自动检索"}]}
+{"id":"M008","user_id":1,"material_ids":[],"turns":[{"question":"老街市集试吃摊的风险是什么？","expected_ids":[1016],"keywords":["水电","卫生许可"],"note":"自动检索"}]}
+{"id":"M009","user_id":1,"material_ids":[1016],"turns":[{"question":"老街市集摊位费和押金怎么规定？","expected_ids":[1016],"keywords":["摊位费","押金","一百","100"],"note":"正例：材料有说法（按往年标准、手作摊主押金100元）"}]}
+{"id":"M010","user_id":1,"material_ids":[],"turns":[{"question":"量子计算机的退相干时间是多少？","expected_ids":[],"keywords":["没有找到","没有提到","未找到","没有相关","没有"],"negative":true,"note":"负例：材料库无相关内容，应拒答"}]}
+{"id":"M011","user_id":106,"material_ids":[1022],"turns":[{"question":"材料 1022 的发布会日期是哪天？","expected_ids":[1022],"keywords":["没有提到","未提到","没有说明","没有相关","未提及","没有"],"negative":true,"note":"负例：1022 未提到发布会日期，应明确没提"}]}
