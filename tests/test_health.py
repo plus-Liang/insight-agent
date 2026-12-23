@@ -11,7 +11,7 @@ def test_health_returns_exact_payload() -> None:
     with TestClient(app) as client:
         response = client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "version": "0.1.0"}
+    assert response.json() == {"status": "ok", "version": "0.2.0"}
     assert response.headers["content-type"].startswith("application/json")
 
 
@@ -20,11 +20,11 @@ def test_version_falls_back_to_dev(monkeypatch) -> None:
     with TestClient(app) as client:
         response = client.get("/version")
     assert response.status_code == 200
-    assert response.json() == {"version": "0.1.0", "commit": "dev"}
+    assert response.json() == {"version": "0.2.0", "commit": "dev"}
 
 
 def test_version_reports_build_sha(monkeypatch) -> None:
     monkeypatch.setenv("GIT_SHA", "abc1234")
     with TestClient(app) as client:
         response = client.get("/version")
-    assert response.json() == {"version": "0.1.0", "commit": "abc1234"}
+    assert response.json() == {"version": "0.2.0", "commit": "abc1234"}

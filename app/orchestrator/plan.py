@@ -46,6 +46,8 @@ class RunContext:
     window_span: tuple[int, int] | None = None
     #: D-415：用户勾选了材料（这时是硬过滤，回答要注明"仅基于勾选的 N 份"）。
     selected_by_user: bool = False
+    #: D-427：查询理解计划（app.orchestrator.query_plan.QueryPlan）；None 时由执行层按规则补。
+    query_plan: Any = None
 
 
 @dataclass(frozen=True)

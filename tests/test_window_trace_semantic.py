@@ -152,7 +152,7 @@ def test_retrieval_trace_is_written_to_meta() -> None:
 
     raw = stub.store.meta[f"{ctx.session_id}:retrieval_trace"]
     trace = json.loads(raw)
-    assert trace["intent"] == "task"
+    assert trace["intent"] == "answer"
     assert trace["final_ids"] == ["900"]
     assert trace["bm25_top"][0]["task_id"] == "900"
     assert trace["gate"] == ["900"]

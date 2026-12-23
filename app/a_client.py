@@ -179,12 +179,20 @@ class AInternalClient:
         user_id: str | int,
         json_body: dict[str, Any] | None = None,
         params: dict[str, Any] | None = None,
+        timeout: float | None = None,
     ) -> Any:
         headers = {"X-User-Id": str(user_id), "Accept": "application/json"}
         if self._token:
             headers["X-Agent-Token"] = self._token
         try:
-            response = self._client.request(method, path, headers=headers, json=json_body, params=params)
+            request_kwargs: dict[str, Any] = {
+                "headers": headers,
+                "json": json_body,
+                "params": params,
+            }
+            if timeout is not None:
+                request_kwargs["timeout"] = timeout
+            response = self._client.request(method, path, **request_kwargs)
         except httpx.TimeoutException:
             raise ATimeoutError("A internal API timed out") from None
         except httpx.HTTPError:
@@ -256,6 +264,7 @@ class AInternalClient:
         messages: list[dict[str, str]],
         max_tokens: int = MAX_TOKENS,
         temperature: float = 0.2,
+        timeout: float | None = None,
     ) -> ChatResult:
         """走 A 的内部 LLM 代理；B 不接触模型 Key。"""
         body = {
@@ -265,7 +274,13 @@ class AInternalClient:
             "max_tokens": max(1, min(MAX_TOKENS, int(max_tokens))),
             "temperature": max(0.0, min(MAX_TEMPERATURE, float(temperature))),
         }
-        payload = self._request("POST", "/api/v1/internal/agent/chat", user_id=user_id, json_body=body)
+        payload = self._request(
+            "POST",
+            "/api/v1/internal/agent/chat",
+            user_id=user_id,
+            json_body=body,
+            timeout=timeout,
+        )
         if not isinstance(payload, dict) or not isinstance(payload.get("content"), str):
             raise ABadResponseError("A internal chat payload must contain string content")
         usage = payload.get("usage")

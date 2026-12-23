@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 
 import pytest
 
 from app.orchestrator import steps as steps_module
 from app.orchestrator.plan import RunContext
 from app.orchestrator.steps import StepExecutionMixin
+from app.orchestrator.timefilter import TZ
 
 
 class _Log:
@@ -71,9 +73,10 @@ def _ctx(question: str) -> RunContext:
 
 
 def test_list_question_lists_materials_without_retrieval() -> None:
+    today = datetime.now(TZ).strftime("%Y-%m-%d")
     stub = _Stub([
-        _item("1022", "直播渠道先借平台", "2026-12-21T01:37:00+08:00"),
-        _item("1020", "周会", "2026-12-21T00:30:00+08:00"),
+        _item("1022", "直播渠道先借平台", f"{today}T01:37:00+08:00"),
+        _item("1020", "周会", f"{today}T00:30:00+08:00"),
     ])
 
     ctx = _ctx("今天有哪些材料？")
@@ -89,8 +92,9 @@ def test_list_question_lists_materials_without_retrieval() -> None:
 
 
 def test_time_filter_limits_list_to_window() -> None:
+    today = datetime.now(TZ).strftime("%Y-%m-%d")
     stub = _Stub([
-        _item("1022", "今天这场", "2026-12-21T01:37:00+08:00"),
+        _item("1022", "今天这场", f"{today}T01:37:00+08:00"),
         _item("0900", "上个月那场", "2026-11-10T10:00:00+08:00"),
     ])
 

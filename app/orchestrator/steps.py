@@ -28,8 +28,21 @@ from app.orchestrator.errors import (
     ToolFailureError,
 )
 from app.orchestrator.plan import PlanStep, RunContext, StepOutcome
+from app.orchestrator.query_plan import (
+    QueryPlan,
+    build_query_plan_messages,
+    looks_like_correction,
+    parse_llm_query_plan,
+    query_plan_mode,
+)
 from app.orchestrator.store import Store
-from app.orchestrator.timefilter import parse_iso_moment, parse_time_window, strip_time_phrase
+from app.orchestrator.timefilter import (
+    TZ,
+    TimeWindow,
+    parse_iso_moment,
+    parse_time_window,
+    strip_time_phrase,
+)
 from app.retrieval.index import MaterialIndex
 from app.schema import SchemaError
 from app.tools import (
@@ -106,6 +119,20 @@ _EXPLICIT_ID_PATTERNS = (
     re.compile(r"(\d{3,6})\s*(?:和|与|跟|、|及)\s*(\d{3,6})"),
     re.compile(r"(\d{3,6})\s*(?:里|中)"),
 )
+
+#: D-427：查询理解用的确定性信号；只是识别"需要 LLM"，不在这里替模型下结论。
+_PARTIAL_TIME_PATTERN = re.compile(
+    r"(上上周|上上个月|上周|本周|这周)?(?:周|星期)[一二三四五六日天]|"
+    r"前天|大前天|前阵子|前段时间|前不久|开会那天|那天|上上周|上上个月|"
+    r"下周|下个月|明年|明天|后天|去年"
+)
+_MIXED_PATTERN = re.compile(r"(另外|还有|顺便|以及|同时|然后|先.*再)")
+#: 时间线索：解析失败但看起来像时间，需要 LLM 或澄清，不能静默当"没有时间"。
+_TIME_HINT_PATTERN = re.compile(
+    r"(前阵子|前段时间|前不久|开会那天|那天|前天|大前天|上上周|上上个月|"
+    r"下周|下个月|明年|明天|后天|去年|周[一二三四五六日天]|星期[一二三四五六日天])"
+)
+_AUTO_WINDOW = object()
 
 
 def _explicit_material_ids(question: str, by_id: dict[str, dict[str, Any]]) -> list[str]:
@@ -275,31 +302,345 @@ class StepExecutionMixin:
             PlanStep(3, "report_usage", (2,), self._step_report_usage),
         ]
 
+    # ---------------- D-427 查询理解（规则优先 / LLM 兜底） ----------------
+
+    def _rule_query_plan(self, ctx: RunContext) -> QueryPlan:
+        """确定性规则先给完整计划；不确定的原因留给 _ensure_query_plan 决定是否调 LLM。"""
+        text = (ctx.question or "").strip()
+        selected = tuple(str(value) for value in ctx.material_ids)
+
+        if selected:
+            has_time = (
+                parse_time_window(text) is not None
+                or bool(_PARTIAL_TIME_PATTERN.search(text))
+                or bool(_TIME_HINT_PATTERN.search(text))
+            )
+            if has_time:
+                label = (parse_time_window(text).label if parse_time_window(text) else "问题里的时间")
+                return QueryPlan(
+                    intent="clarify",
+                    scope_mode="selected",
+                    material_ids=selected,
+                    rewritten_query="",
+                    clarify_question=(
+                        f"你勾选了 {len(selected)} 份材料，但问题里带了时间「{label}」。"
+                        "要只看勾选的材料，还是按时间筛？"
+                    ),
+                    source="rule",
+                    complete=True,
+                    reason="selected_time_conflict",
+                )
+            if looks_like_correction(text):
+                return QueryPlan(
+                    intent="answer",
+                    scope_mode="selected",
+                    material_ids=selected,
+                    is_correction=True,
+                    rewritten_query=text,
+                    source="rule",
+                    complete=False,
+                    reason="correction",
+                )
+            return QueryPlan(
+                intent="answer",
+                scope_mode="selected",
+                material_ids=selected,
+                rewritten_query=text,
+                source="rule",
+                complete=True,
+            )
+
+        if len(text) < 2:
+            return QueryPlan(
+                intent="clarify",
+                rewritten_query="",
+                clarify_question="这句我还没太明白：你是想查材料里的什么吗？说具体点我就能找～",
+                source="rule",
+                complete=True,
+                reason="unclear",
+            )
+        if _CHAT_ONLY.fullmatch(text):
+            return QueryPlan(intent="chat", rewritten_query="", source="rule", complete=True)
+
+        if is_material_list_question(text):
+            return QueryPlan(
+                intent="list",
+                time_window=parse_time_window(text),
+                scope_mode="auto",
+                rewritten_query=strip_time_phrase(text) or text,
+                source="rule",
+                complete=True,
+            )
+
+        correction = looks_like_correction(text)
+        partial_time = bool(_PARTIAL_TIME_PATTERN.search(text))
+        window = None if partial_time else parse_time_window(text)
+        unknown_time = partial_time or (
+            window is None and bool(_TIME_HINT_PATTERN.search(text))
+        )
+        list_cue = bool(
+            re.search(r"(有哪些|哪些|有什么|列出|清单).*(材料|录音|笔记)|(材料|录音|笔记).*(有哪些|哪些|有什么)", text)
+        )
+        mixed = list_cue and bool(_MIXED_PATTERN.search(text))
+        explicit = any(pattern.search(text) for pattern in _EXPLICIT_ID_PATTERNS)
+        task_signal = (
+            any(word in text for word in _TASK_KEYWORDS)
+            or len(text) >= _LONG_QUESTION
+            or _looks_anaphoric(text)
+            or explicit
+        )
+        rewritten = strip_time_phrase(text) or text
+
+        if correction:
+            return QueryPlan(
+                intent="answer",
+                time_window=window,
+                scope_mode="auto",
+                is_correction=True,
+                rewritten_query=rewritten,
+                source="rule",
+                complete=False,
+                reason="correction",
+            )
+        if unknown_time:
+            return QueryPlan(
+                intent="answer",
+                time_window=None,
+                scope_mode="auto",
+                rewritten_query=rewritten,
+                source="rule",
+                complete=False,
+                reason="time_ambiguous",
+            )
+        if mixed:
+            return QueryPlan(
+                intent="answer",
+                time_window=window,
+                scope_mode="auto",
+                rewritten_query=rewritten,
+                source="rule",
+                complete=False,
+                reason="mixed",
+            )
+        if not task_signal:
+            return QueryPlan(
+                intent="answer",
+                time_window=window,
+                scope_mode="auto",
+                rewritten_query=rewritten,
+                source="rule",
+                complete=False,
+                reason="short_ambiguous",
+            )
+        return QueryPlan(
+            intent="answer",
+            time_window=window,
+            scope_mode="auto",
+            rewritten_query=rewritten,
+            source="rule",
+            complete=True,
+        )
+
+    def _query_plan_anchor(self, ctx: RunContext, selected: tuple[str, ...]) -> str | None:
+        """给 A /chat 找一个归属当前用户的有效任务锚点；找不到就不调模型。"""
+        if selected:
+            return selected[0]
+        client = getattr(self, "materials_client", None)
+        if client is None:
+            return None
+        try:
+            items = self._fetch_all_materials(client, ctx.user_id)
+        except Exception:
+            return None
+        for item in items or []:
+            if not isinstance(item, dict):
+                continue
+            task_id = str(item.get("task_id") or "").strip()
+            if task_id.isdigit():
+                return task_id
+        return None
+
+    def _llm_query_plan(self, ctx: RunContext, rule: QueryPlan) -> QueryPlan:
+        client = getattr(self, "client", None)
+        if client is None:
+            raise RuntimeError("no client for query plan")
+        selected = tuple(str(value) for value in ctx.material_ids)
+        anchor = self._query_plan_anchor(ctx, selected)
+        if not anchor:
+            raise RuntimeError("no owned task anchor for query plan")
+        messages = build_query_plan_messages(
+            question=ctx.question,
+            now=datetime.now(TZ),
+            recent_turns=list(ctx.history or [])[-3:],
+            selected_ids=selected,
+            reason=rule.reason,
+        )
+        timeout = float(os.environ.get("AGENT_QUERY_PLAN_TIMEOUT_S", "8") or 8)
+        max_tokens = int(os.environ.get("AGENT_QUERY_PLAN_MAX_TOKENS", "600") or 600)
+        reply = client.chat(
+            user_id=ctx.user_id,
+            task_id=anchor,
+            messages=messages,
+            max_tokens=max(1, min(8192, max_tokens)),
+            temperature=0.0,
+            timeout=max(0.5, timeout),
+        )
+        ctx.llm_calls += 1
+        ctx.total_tokens += reply.total_tokens
+        threshold = float(os.environ.get("AGENT_QUERY_PLAN_MIN_CONFIDENCE", "0.65") or 0.65)
+        plan = parse_llm_query_plan(
+            reply.content,
+            question=ctx.question,
+            selected_ids=selected,
+            now=datetime.now(TZ),
+            min_confidence=0.0,
+            rule_is_correction=rule.is_correction,
+        )
+        if plan.confidence < threshold and plan.intent not in ("clarify", "chat"):
+            return QueryPlan(
+                intent="clarify",
+                scope_mode=plan.scope_mode,
+                material_ids=plan.material_ids,
+                is_correction=plan.is_correction,
+                rewritten_query="",
+                confidence=plan.confidence,
+                clarify_question="我还没把握完全理解你的问题；你想查哪份材料、哪个时间段，或直接说材料里的什么事？",
+                source="llm",
+                complete=True,
+                reason="low_confidence",
+            )
+        return plan
+
+    def _fallback_query_plan(self, ctx: RunContext, plan: QueryPlan) -> QueryPlan:
+        """LLM 未启用/失败时的确定性兜底；不把不完整计划当已理解。"""
+        if plan.complete:
+            return plan
+        reason = plan.reason
+        selected = tuple(str(value) for value in ctx.material_ids)
+        if reason == "time_ambiguous":
+            return QueryPlan(
+                intent="clarify",
+                scope_mode=plan.scope_mode,
+                material_ids=plan.material_ids,
+                is_correction=plan.is_correction,
+                clarify_question="你想查哪个时间段？可以说今天/最近一周/上个月，或选全部。",
+                source="fallback",
+                complete=True,
+                reason=reason,
+            )
+        if reason == "mixed":
+            return QueryPlan(
+                intent="clarify",
+                scope_mode=plan.scope_mode,
+                material_ids=plan.material_ids,
+                clarify_question="你是想先列材料，还是问材料里的内容？",
+                source="fallback",
+                complete=True,
+                reason=reason,
+            )
+        if reason == "correction" and not (plan.time_window or selected):
+            return QueryPlan(
+                intent="clarify",
+                scope_mode=plan.scope_mode,
+                material_ids=plan.material_ids,
+                is_correction=True,
+                clarify_question="你想改成查哪一份材料、哪个时间段？说一个具体范围我就重新查。",
+                source="fallback",
+                complete=True,
+                reason=reason,
+            )
+        # short_ambiguous / correction（有时间或已选材料）：保留答案路径，但不复用旧会话。
+        return QueryPlan(
+            intent="answer",
+            time_window=plan.time_window,
+            scope_mode=plan.scope_mode,
+            material_ids=plan.material_ids,
+            is_correction=plan.is_correction,
+            rewritten_query=plan.rewritten_query or (ctx.question or ""),
+            source="fallback",
+            complete=True,
+            reason=reason,
+        )
+
+    def _apply_query_plan(self, ctx: RunContext, plan: QueryPlan) -> None:
+        if plan.intent == "chat":
+            ctx.artifact = {
+                "summary": "我呀，只负责从你的材料里找答案～ 想查哪份材料、哪件事，直接说就行。",
+                "notes": [],
+                "sources": [],
+            }
+            return
+        if plan.intent == "clarify":
+            ctx.artifact = {
+                "summary": plan.clarify_question or "这句我还没太明白，能再说具体点吗？",
+                "notes": [],
+                "sources": [],
+            }
+            return
+        if plan.time_window is not None:
+            ctx.time_window = plan.time_window.label
+        if plan.rewritten_query:
+            ctx.question = plan.rewritten_query
+
+    def _ensure_query_plan(self, ctx: RunContext) -> QueryPlan:
+        """在检索/回答之前准备 QueryPlan；规则完整时零新增模型调用。"""
+        existing = getattr(ctx, "query_plan", None)
+        if isinstance(existing, QueryPlan):
+            return existing
+        original_question = ctx.question or ""
+        rule = self._rule_query_plan(ctx)
+        plan = rule
+        if not rule.complete and query_plan_mode() == "hybrid":
+            try:
+                plan = self._llm_query_plan(ctx, rule)
+            except Exception as exc:  # 查询理解失败不能拖垮已能工作的规则链路
+                self.log.warning(
+                    "query_plan_llm_failed",
+                    extra={
+                        "session_id": ctx.session_id,
+                        "error": type(exc).__name__,
+                        "detail": str(exc)[:200],
+                        "reason": rule.reason,
+                    },
+                )
+                plan = rule
+        if not plan.complete:
+            plan = self._fallback_query_plan(ctx, plan)
+        ctx.query_plan = plan
+        self._apply_query_plan(ctx, plan)
+        trace = plan.to_trace()
+        trace["original_question"] = original_question[:200]
+        try:
+            setter = getattr(getattr(self, "store", None), "set_meta", None)
+            if setter is not None:
+                setter(ctx.session_id, "query_plan", json.dumps(trace, ensure_ascii=False))
+        except Exception:  # pragma: no cover - 观测失败不影响回答
+            pass
+        try:
+            self.log.info("query_plan", extra={"session_id": ctx.session_id, "plan": trace})
+        except Exception:
+            pass
+        return plan
+
     def _step_retrieve_materials(self, ctx: RunContext) -> StepOutcome:
         """D-381：不选材料时按问题检索候选（BM25 over 最近 50 份），无命中则取最近 5 份。"""
+        if ctx.artifact is not None:
+            return StepOutcome()
+        plan = self._ensure_query_plan(ctx)
+        if ctx.artifact is not None:
+            return StepOutcome()
         client = getattr(self, "materials_client", None)
         if client is None:
             raise ToolFailureError("materials client unavailable")
-        # D-384：先分流——闲聊/意图不明直接回，不检索、不带来源
-        intent = self._classify_intent(ctx)
-        if intent == "chat":
-            ctx.artifact = {
-                "summary": "我呀，只负责从你的材料里找答案～ 想查哪份材料、哪件事，直接说就行。",
-                "notes": [], "sources": [],
-            }
-            return StepOutcome()
-        if intent == "unclear":
-            ctx.artifact = {
-                "summary": "这句我还没太明白：你是想查材料里的什么吗？说具体点我就能找～",
-                "notes": [], "sources": [],
-            }
-            return StepOutcome()
+        intent = plan.intent
         items = self._fetch_all_materials(client, ctx.user_id)
         if not items:
             self._mark_no_materials(ctx)
             return StepOutcome()
         # D-404：问题里带时间短语（"上个月那个会"）→ 先按材料时间筛，再检索
-        filtered, window_label, window_count = self._apply_time_window(ctx, items)
+        filtered, window_label, window_count = self._apply_time_window(
+            ctx, items, window=plan.time_window
+        )
         if filtered is None:
             return StepOutcome()  # 时间窗内没有材料：已写入说明性产物
         items = filtered
@@ -321,7 +662,7 @@ class StepExecutionMixin:
         }
 
         # D-420：列表型问题（"今天有哪些材料"）直接列材料，不做内容检索/不调模型
-        if is_material_list_question(ctx.question):
+        if plan.intent == "list" or is_material_list_question(ctx.question):
             listed = self._material_list_artifact(items)
             ctx.artifact = listed["artifact"]
             ctx.material_ids = listed["ids"]
@@ -555,7 +896,10 @@ class StepExecutionMixin:
             pass
 
     def _apply_time_window(
-        self, ctx: RunContext, items: list[dict[str, Any]]
+        self,
+        ctx: RunContext,
+        items: list[dict[str, Any]],
+        window: TimeWindow | None | object = _AUTO_WINDOW,
     ) -> tuple[list[dict[str, Any]] | None, str | None, int]:
         """D-404：问题里有时间短语（"上个月那个会"）就按材料时间筛一遍。
 
@@ -564,7 +908,8 @@ class StepExecutionMixin:
         （不让下游当成"没找到任何材料"的通用文案，用户能看出是时间条件的问题）。
         没有时间短语 / 解析不出 → 原样返回且标签为 ``None``，不影响原有检索。
         """
-        window = parse_time_window(ctx.question)
+        if window is _AUTO_WINDOW:
+            window = parse_time_window(ctx.question)
         if window is None:
             return items, None, len(items)
 
@@ -615,6 +960,19 @@ class StepExecutionMixin:
         只读 B 自己的会话元数据（``run_meta.material_ids``），不碰正文、不调模型；
         任何异常都返回空列表——这是"锦上添花"的软提示，失败不该拖垮检索。
         """
+        # D-427：有当前会话历史时，只认当前会话最近用过的材料，不跨会话翻 20 个旧会话。
+        if ctx.history:
+            from_history: list[str] = []
+            for entry in reversed(ctx.history):
+                if not isinstance(entry, dict):
+                    continue
+                for value in entry.get("material_ids") or []:
+                    key = str(value)
+                    if key and key not in from_history:
+                        from_history.append(key)
+                if len(from_history) >= limit:
+                    break
+            return from_history[:limit]
         store = getattr(self, "store", None)
         if store is None:
             return []

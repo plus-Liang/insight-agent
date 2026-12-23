@@ -23,6 +23,11 @@ services:
       AGENT_DB_PATH: ${AGENT_DB_PATH:-./data/agent.db}
 # 自动检索开关；false 时「不选材料」的提问拿不到候选材料
       AGENT_RETRIEVAL_ENABLED: ${AGENT_RETRIEVAL_ENABLED:-true}
+      # D-427 查询理解：rules 仅规则；hybrid 规则未命中时经 A 内部 chat 调模型
+      AGENT_QUERY_PLAN_MODE: ${AGENT_QUERY_PLAN_MODE:-rules}
+      AGENT_QUERY_PLAN_TIMEOUT_S: ${AGENT_QUERY_PLAN_TIMEOUT_S:-8}
+      AGENT_QUERY_PLAN_MAX_TOKENS: ${AGENT_QUERY_PLAN_MAX_TOKENS:-600}
+      AGENT_QUERY_PLAN_MIN_CONFIDENCE: ${AGENT_QUERY_PLAN_MIN_CONFIDENCE:-0.65}
       # P3b3 本地 embedding 模型目录；宿主需先准备 bge-small-zh-v1.5（95MB，不进仓库/镜像）。
       # 目录缺失时知识库自动回退纯 BM25（不阻塞启动、不报错）。
       LOCAL_EMBED_MODEL_PATH: /models/bge-small-zh-v1.5

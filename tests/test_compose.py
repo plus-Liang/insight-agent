@@ -41,6 +41,10 @@ def test_env_contract_has_expected_keys() -> None:
         "AGENT_INTERNAL_TOKEN",
         "AGENT_DB_PATH",
         "AGENT_RETRIEVAL_ENABLED",
+        "AGENT_QUERY_PLAN_MODE",
+        "AGENT_QUERY_PLAN_TIMEOUT_S",
+        "AGENT_QUERY_PLAN_MAX_TOKENS",
+        "AGENT_QUERY_PLAN_MIN_CONFIDENCE",
         "LOCAL_EMBED_MODEL_PATH",
     }
     assert env["AGENT_RETRIEVAL_ENABLED"] == "${AGENT_RETRIEVAL_ENABLED:-true}"

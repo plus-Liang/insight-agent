@@ -32,6 +32,7 @@ PAYLOAD_KEYS = {
     "reused",
     "artifact",
     "source_task_ids",
+    "query_plan",
     "stats",
     "error_code",
     "created_at",

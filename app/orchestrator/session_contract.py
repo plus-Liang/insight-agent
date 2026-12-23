@@ -87,12 +87,44 @@ PAYLOAD_KEYS = (
     "reused",
     "artifact",
     "source_task_ids",
+    "query_plan",
     "stats",
     "error_code",
     "created_at",
     "started_at",
     "finished_at",
 )
+
+
+def query_plan_payload(store: Store, session_id: str) -> dict[str, Any] | None:
+    """D-427：只把用户可见的时间/范围元数据给前端；不带 prompt/内部原因/置信度。"""
+    try:
+        raw = store.get_meta(session_id, "query_plan")
+    except Exception:
+        return None
+    if not raw:
+        return None
+    try:
+        plan = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(plan, dict):
+        return None
+    ids: list[int] = []
+    for value in plan.get("material_ids") or []:
+        text = str(value)
+        if text.isdigit() and int(text) not in ids:
+            ids.append(int(text))
+    return {
+        "intent": str(plan.get("intent") or ""),
+        "time_label": plan.get("time_label"),
+        "scope_mode": str(plan.get("scope_mode") or "auto"),
+        "material_ids": ids,
+        "is_correction": bool(plan.get("is_correction")),
+        "source": str(plan.get("source") or ""),
+        "rewritten_query": str(plan.get("rewritten_query") or ""),
+        "original_question": str(plan.get("original_question") or ""),
+    }
 STATS_KEYS = ("llm_calls", "total_tokens", "steps", "latency_ms")
 
 
@@ -254,17 +286,41 @@ def parse_material_ids(raw: Any) -> list[int]:
     return [int(part) for part in head.split(",") if part]
 
 
-def material_key(material_ids: list[int], question: str) -> str:
+def _conversation_suffix(conversation_id: str | None) -> str:
+    if not conversation_id:
+        return ""
+    digest = hashlib.sha256(str(conversation_id).encode("utf-8")).hexdigest()[:8]
+    return ":conv:" + digest
+
+
+def material_key(
+    material_ids: list[int], question: str, conversation_id: str | None = None
+) -> str:
     """多选会话的幂等键：规范化 id 列表 + 问题指纹（同材料不同问题不共享会话）。"""
     digest = hashlib.sha256(question.encode("utf-8")).hexdigest()[:16]
-    return ",".join(str(value) for value in material_ids) + MATERIAL_KEY_SEPARATOR + digest
+    return (
+        ",".join(str(value) for value in material_ids)
+        + MATERIAL_KEY_SEPARATOR
+        + digest
+        + _conversation_suffix(conversation_id)
+    )
 
 
-def auto_key(question: str, material_ids: list[int] | None = None) -> str:
+def auto_key(
+    question: str,
+    material_ids: list[int] | None = None,
+    conversation_id: str | None = None,
+) -> str:
     """D-381/382 自动检索会话：只给问题，材料 id 可选（作为检索提示）。"""
     digest = hashlib.sha256(question.encode("utf-8")).hexdigest()[:16]
     prefix = ",".join(str(value) for value in (material_ids or []))
-    return "auto" + (":" + prefix if prefix else "") + MATERIAL_KEY_SEPARATOR + digest
+    return (
+        "auto"
+        + (":" + prefix if prefix else "")
+        + MATERIAL_KEY_SEPARATOR
+        + digest
+        + _conversation_suffix(conversation_id)
+    )
 
 
 def build_payload(store: Store, session: dict[str, Any], *, reused: bool) -> dict[str, Any]:
@@ -307,6 +363,7 @@ def build_payload(store: Store, session: dict[str, Any], *, reused: bool) -> dic
         "source_task_ids": _source_task_ids(
             [value for value in (material_ids or [anchor]) if value is not None], artifact
         ),
+        "query_plan": query_plan_payload(store, session_id),
         "stats": {
             "llm_calls": meta_int(store, session_id, "llm_calls"),
             "total_tokens": meta_int(store, session_id, "total_tokens"),

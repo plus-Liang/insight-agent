@@ -81,6 +81,7 @@ from app.orchestrator.session_contract import (
 )
 from app.orchestrator.store import ACTIVE_STATUSES, TERMINAL_STATUSES, Store
 from app.orchestrator.steps import is_material_list_question
+from app.orchestrator.query_plan import looks_like_correction
 from app.retrieval import MaterialsClient
 
 logger = get_logger("sessions")
@@ -126,7 +127,10 @@ class SessionService:
         text = self._normalize_question(question)
         self.store.init()
         self._preflight_many(ids, user_id)
-        key = material_key(ids, text)
+        key = material_key(ids, text, conversation_id)
+        if looks_like_correction(text):
+            # 改口必须重新检索/回答，不复用旧结论
+            key = key + ":corr:" + uuid.uuid4().hex[:8]
 
         with self._lock:
             existing = self.store.latest_by_key(str(user_id), key, GOAL_ASK)
@@ -169,10 +173,12 @@ class SessionService:
         text = self._normalize_question(question)
         hints = self._normalize_material_ids(material_ids) if material_ids else []
         self.store.init()
-        key = auto_key(text, hints)
+        key = auto_key(text, hints, conversation_id)
         # D-420：列表型问题（"今天有哪些材料"）每次都重新算，不复用旧会话
         if is_material_list_question(text):
             key = key + ":list:" + uuid.uuid4().hex[:8]
+        if looks_like_correction(text):
+            key = key + ":corr:" + uuid.uuid4().hex[:8]
         with self._lock:
             existing = self.store.latest_by_key(str(user_id), key, GOAL_ASK)
             if existing is not None:

@@ -44,6 +44,7 @@ from app.orchestrator.session_contract import (
     parse_material_ids,
 )
 from app.orchestrator.steps import StepExecutionMixin, is_material_list_question
+from app.orchestrator.query_plan import looks_like_correction
 from app.orchestrator.store import TERMINAL_STATUSES, Store
 from app.schema import SchemaError, revalidate_answer
 from app.tools import AnswerQuestionTool, GetMaterialTool, ReportUsageTool
@@ -104,10 +105,16 @@ class Orchestrator(StepExecutionMixin):
         if not text:
             raise ValueError("question is required")
         user_id = str(user_id)
-        key = material_key([int(value) for value in ids], text) if ids else auto_key(text)
+        key = (
+            material_key([int(value) for value in ids], text, conversation_id)
+            if ids
+            else auto_key(text, conversation_id=conversation_id)
+        )
         # D-420：列表型问题每次都重新算（材料集合随时会变），不复用旧会话
         if not ids and is_material_list_question(text):
             key = key + ":list:" + uuid.uuid4().hex[:8]
+        if looks_like_correction(text):
+            key = key + ":corr:" + uuid.uuid4().hex[:8]
         task_id = ids[0] if ids else ""
 
         self.store.init()
@@ -273,6 +280,8 @@ class Orchestrator(StepExecutionMixin):
         start = self._now()
         executed = 0
         try:
+            # D-427：查询理解在计划构建/检索之前完成；规则完整时不调模型。
+            self._ensure_query_plan(ctx)
             plan_steps = list(plan) if plan is not None else self._build_plan(ctx)
             validate_plan(plan_steps)
             for step in plan_steps:
