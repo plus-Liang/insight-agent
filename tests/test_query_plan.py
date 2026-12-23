@@ -9,6 +9,7 @@ from app.a_client import AQuotaError, ChatResult
 from app.orchestrator import steps as steps_module
 from app.orchestrator.plan import RunContext
 from app.orchestrator.query_plan import QueryPlanError, parse_llm_query_plan
+from app.orchestrator.session_contract import auto_key, material_key
 from app.orchestrator.steps import StepExecutionMixin
 from app.orchestrator.timefilter import TZ
 
@@ -256,3 +257,15 @@ def test_correction_marks_new_session_flag():
     plan2 = stub._rule_query_plan(ctx2)
     assert plan.intent == "clarify"
     assert plan2.is_correction is True
+
+
+def test_conversation_id_is_part_of_idempotency_key():
+    assert auto_key("预算会定了什么", conversation_id="c1") != auto_key(
+        "预算会定了什么", conversation_id="c2"
+    )
+    assert auto_key("预算会定了什么", conversation_id="c1") == auto_key(
+        "预算会定了什么", conversation_id="c1"
+    )
+    assert material_key([1022], "预算会定了什么", conversation_id="c1") != material_key(
+        [1022], "预算会定了什么", conversation_id="c2"
+    )

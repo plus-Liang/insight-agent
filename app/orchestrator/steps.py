@@ -1026,50 +1026,6 @@ class StepExecutionMixin:
                 break
         return collected[:limit]
 
-    def _classify_intent(self, ctx: RunContext) -> str:
-        """D-384：闲聊 / 办事 / 不明 三分流。
-
-        先走确定性快速判断（寒暄、材料关键词、长句），只有"短且无信号"的句子才花一次
-        小模型调用——避免每个问题都多一次模型往返。判断失败一律按 ``task`` 处理，
-        宁可多检索一次，也不误挡真问题。
-        """
-        text = (ctx.question or "").strip()
-        if len(text) < 2:
-            return "unclear"
-        if _CHAT_ONLY.fullmatch(text):
-            return "chat"
-        if any(word in text for word in _TASK_KEYWORDS):
-            return "task"
-        if len(text) >= _LONG_QUESTION:
-            return "task"
-        client = getattr(self, "client", None)
-        if client is None:
-            return "task"
-        prompt = (
-            "判断用户这句话属于哪类：\n"
-            "- task：想查材料内容、办事、问某份材料/某件事；\n"
-            "- chat：纯闲聊、寒暄、与材料无关的一般聊天；\n"
-            "- unclear：太短或指代不明，无法判断要查什么。\n"
-            f"用户这句话：{text}\n"
-            '只输出 JSON：{"intent":"task|chat|unclear"}。'
-        )
-        try:
-            anchor = ctx.task_id
-            if not str(anchor).isdigit():
-                anchor = 0
-            reply = client.chat(
-                user_id=ctx.user_id, task_id=anchor,
-                messages=[{"role": "user", "content": prompt}],
-                max_tokens=800, temperature=0.0,
-            )
-            text = str(getattr(reply, "content", "") or "")
-            start, end = text.find("{"), text.rfind("}")
-            payload = json.loads(text[start:end + 1]) if start >= 0 and end > start else {}
-            intent = str(payload.get("intent") or "").strip().lower()
-            return intent if intent in ("task", "chat", "unclear") else "task"
-        except Exception:
-            return "task"
-
     def _fetch_all_materials(self, client: Any, user_id: str) -> list[dict[str, Any]]:
         """分页拉取当前用户全部 DONE 材料（每页 50，上限 500 份）。
 
