@@ -30,6 +30,7 @@ from app.orchestrator.errors import (
 from app.orchestrator.plan import PlanStep, RunContext, StepOutcome
 from app.orchestrator.query_plan import (
     QueryPlan,
+    QueryPlanError,
     build_query_plan_messages,
     looks_like_correction,
     parse_llm_query_plan,
@@ -477,25 +478,46 @@ class StepExecutionMixin:
         )
         timeout = float(os.environ.get("AGENT_QUERY_PLAN_TIMEOUT_S", "8") or 8)
         max_tokens = int(os.environ.get("AGENT_QUERY_PLAN_MAX_TOKENS", "600") or 600)
-        reply = client.chat(
-            user_id=ctx.user_id,
-            task_id=anchor,
-            messages=messages,
-            max_tokens=max(1, min(8192, max_tokens)),
-            temperature=0.0,
-            timeout=max(0.5, timeout),
-        )
-        ctx.llm_calls += 1
-        ctx.total_tokens += reply.total_tokens
         threshold = float(os.environ.get("AGENT_QUERY_PLAN_MIN_CONFIDENCE", "0.65") or 0.65)
-        plan = parse_llm_query_plan(
-            reply.content,
-            question=ctx.question,
-            selected_ids=selected,
-            now=datetime.now(TZ),
-            min_confidence=0.0,
-            rule_is_correction=rule.is_correction,
-        )
+        plan = None
+        for attempt in range(2):
+            reply = client.chat(
+                user_id=ctx.user_id,
+                task_id=anchor,
+                messages=messages,
+                max_tokens=max(1, min(8192, max_tokens)),
+                temperature=0.0,
+                timeout=max(0.5, timeout),
+            )
+            ctx.llm_calls += 1
+            ctx.total_tokens += reply.total_tokens
+            try:
+                plan = parse_llm_query_plan(
+                    reply.content,
+                    question=ctx.question,
+                    selected_ids=selected,
+                    now=datetime.now(TZ),
+                    min_confidence=0.0,
+                    rule_is_correction=rule.is_correction,
+                )
+                break
+            except QueryPlanError as exc:
+                if attempt == 0:
+                    # 仅对结构/解析失败补一次；429/超时等异常在 client.chat 处已抛出，不重试
+                    messages = messages + [
+                        {"role": "assistant", "content": reply.content[:4000]},
+                        {
+                            "role": "user",
+                            "content": (
+                                "上一次输出未通过结构校验（" + str(exc)[:120] + "）。"
+                                "请严格按 system 的 JSON 结构重新输出，只输出 JSON。"
+                            ),
+                        },
+                    ]
+                    continue
+                raise
+        if plan is None:
+            raise RuntimeError("query plan parse failed")
         if plan.confidence < threshold and plan.intent not in ("clarify", "chat"):
             return QueryPlan(
                 intent="clarify",
